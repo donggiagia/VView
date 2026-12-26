@@ -15,6 +15,8 @@ const (
 	MaxMessage = 64 << 10
 
 	authContext = "vview-auth-v1"
+	// The second answer names the server, which cannot use it elsewhere.
+	authContext2 = "vview-auth-v2"
 )
 
 // Message types.
@@ -30,6 +32,10 @@ const (
 	TClose     = "close"
 	TTurn      = "turn"
 	TError     = "error"
+	TSignIn    = "signin"
+	TCode      = "code"
+	TSigned    = "signed"
+	TSignOut   = "signout"
 )
 
 // Error codes carried in Msg.Err.
@@ -38,6 +44,7 @@ const (
 	ErrRate    = "rate"
 	ErrAuth    = "auth"
 	ErrBad     = "bad"
+	ErrSignIn  = "signin"
 )
 
 // ICE describes one STUN or TURN server.
@@ -62,6 +69,31 @@ type Msg struct {
 	Data   []byte `json:"data,omitempty"`
 	Err    string `json:"err,omitempty"`
 	ICE    []ICE  `json:"ice,omitempty"`
+
+	// Signing in, on servers that have it.
+	Sig2     []byte   `json:"sig2,omitempty"`
+	How      string   `json:"how,omitempty"` // google, microsoft or email
+	Methods  []string `json:"methods,omitempty"`
+	Need     bool     `json:"need,omitempty"`
+	Email    string   `json:"email,omitempty"`
+	URL      string   `json:"url,omitempty"`
+	Code     string   `json:"code,omitempty"`
+	Verifier string   `json:"verifier,omitempty"`
+	Redirect string   `json:"redirect,omitempty"`
+}
+
+// CleanEmail returns an address fit to show, or "". It comes from the server
+// and ends up on screen as a name to trust.
+func CleanEmail(s string) string {
+	if len(s) > 254 || strings.Count(s, "@") != 1 {
+		return ""
+	}
+	for _, r := range s {
+		if r <= ' ' || r > '~' || strings.ContainsRune(`<>()"\,;:`, r) {
+			return ""
+		}
+	}
+	return s
 }
 
 // ErrInvalidID is returned for anything that is not nine digits.
@@ -100,6 +132,11 @@ func authPayload(nonce []byte, role string) []byte {
 // SignAuth answers a server challenge.
 func SignAuth(key ed25519.PrivateKey, nonce []byte, role string) []byte {
 	return ed25519.Sign(key, authPayload(nonce, role))
+}
+
+// SignAuthFor is SignAuth for one server only.
+func SignAuthFor(key ed25519.PrivateKey, nonce []byte, role, server string) []byte {
+	return ed25519.Sign(key, append([]byte(authContext2+"|"+role+"|"+server+"|"), nonce...))
 }
 
 // VerifyAuth checks a challenge answer.

@@ -83,6 +83,9 @@ const (
 	fmNo    = "no"    // receiver: Err
 )
 
+// maxFilesPerMinute keeps the other machine from filling a folder with files.
+const maxFilesPerMinute = 100
+
 var lastItem atomic.Int64
 
 // talk is the chat and file side of a session, the same on both machines.
@@ -103,6 +106,7 @@ type talk struct {
 
 	inMu sync.Mutex
 	in   *arriving
+	got  []time.Time // when the latest files began
 }
 
 type outgoing struct {
@@ -391,13 +395,17 @@ func (t *talk) receive(b []byte) {
 }
 
 func (t *talk) offered(m fileMsg) {
-	if t.in != nil || m.Size < 0 || t.ctx.Err() != nil {
+	for len(t.got) > 0 && time.Since(t.got[0]) > time.Minute {
+		t.got = t.got[1:]
+	}
+	if t.in != nil || m.Size < 0 || t.ctx.Err() != nil || len(t.got) >= maxFilesPerMinute {
 		t.put(fileMsg{T: fmNo, N: m.N, Err: errCannotSave.Error()})
 		return
 	}
 	in := &arriving{n: m.N, sum: sha256.New(), shown: time.Now(),
 		item: Item{ID: lastItem.Add(1), Name: files.CleanName(m.Name), Size: m.Size, State: FileMoving}}
 	t.in = in
+	t.got = append(t.got, in.shown)
 	dir, err := t.dir()
 	if err == nil {
 		if free, e := files.Free(dir); e == nil && free-(100<<20) < m.Size {

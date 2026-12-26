@@ -17,6 +17,7 @@ import (
 	"vview/internal/audio"
 	"vview/internal/autostart"
 	"vview/internal/clip"
+	"vview/internal/i18n"
 	"vview/internal/input"
 	"vview/internal/power"
 	"vview/internal/proto"
@@ -41,7 +42,8 @@ type core struct {
 	host   *session.Host
 	local  *ui.Local
 	banner *ui.Banner
-	marker string // exists while the main window is open
+	labels []func() // put the tray menu into the current language
+	marker string   // exists while the main window is open
 
 	mu      sync.Mutex
 	online  bool
@@ -50,6 +52,7 @@ type core struct {
 	viewers map[*child]bool
 	show    string // dialog the main window should open
 	talk    talk
+	account account
 }
 
 // Run works until the user quits. It must be called on the main thread.
@@ -63,10 +66,19 @@ func Run(opt Options) error {
 			return err
 		}
 	}
-	if s := st.Settings(); s.Server == "" && about.DefaultServer != "" {
+	s := st.Settings()
+	if s.Server == "" {
 		s.Server = about.DefaultServer
+	}
+	if s.Lang == "" {
+		if s.Lang = i18n.Detect(); st.ID() != "" {
+			s.Lang = "vi" // in use since before there was a choice
+		}
+	}
+	if s != st.Settings() {
 		st.SetSettings(s)
 	}
+	i18n.Set(s.Lang)
 	autostart.Default.Refresh()
 	c := &core{opt: opt, store: st, viewers: map[*child]bool{}, marker: filepath.Join(opt.Dir, "window.open")}
 	if c.local, err = ui.NewLocal(); err != nil {
@@ -88,7 +100,7 @@ func Run(opt Options) error {
 			if id == "" {
 				c.banner.Hide()
 			} else {
-				c.banner.Show("Đang được điều khiển từ xa: " + proto.FormatID(id))
+				c.banner.Show(bannerText(id, c.host.Who()))
 			}
 		},
 	})
@@ -108,6 +120,31 @@ func Run(opt Options) error {
 	return nil
 }
 
+func bannerText(id, email string) string {
+	if email != "" {
+		return i18n.T("{1} (máy {0}) đang điều khiển máy này", proto.FormatID(id), email)
+	}
+	return i18n.T("Đang được điều khiển từ xa: {0}", proto.FormatID(id))
+}
+
+// setLang changes the language of everything on screen at once.
+func (c *core) setLang(code string) {
+	i18n.Set(code)
+	c.banner.Relabel()
+	if id := c.host.Active(); id != "" {
+		c.banner.Show(bannerText(id, c.host.Who()))
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.talk.v++
+	for _, f := range c.labels {
+		f()
+	}
+	for v := range c.viewers {
+		v.tell("lang " + code)
+	}
+}
+
 // restart restarts Windows and has VView come back once someone signs in,
 // even if it does not normally start by itself.
 func restart(force bool) error {
@@ -125,10 +162,17 @@ func (c *core) tray() {
 	systray.SetIcon(ui.Icon)
 	systray.SetTooltip("VView")
 	systray.SetOnTapped(func() { c.openMain("") })
-	open := systray.AddMenuItem("Mở VView", "")
-	ab := systray.AddMenuItem("Giới thiệu", "")
+	c.mu.Lock()
+	item := func(key string) *systray.MenuItem {
+		m := systray.AddMenuItem(i18n.T(key), "")
+		c.labels = append(c.labels, func() { m.SetTitle(i18n.T(key)) })
+		return m
+	}
+	open := item("Mở VView")
+	ab := item("Giới thiệu")
 	systray.AddSeparator()
-	quit := systray.AddMenuItem("Thoát", "")
+	quit := item("Thoát")
+	c.mu.Unlock()
 	for {
 		select {
 		case <-open.ClickedCh:
@@ -198,6 +242,7 @@ func (c *core) dialLoop() {
 				log.Printf("save ID: %v", err)
 			}
 			c.setOnline(true)
+			go c.learnAccount(ctx)
 			log.Printf("online as %s", cl.ID)
 			c.host.Serve(ctx, cl)
 			cl.Close()
@@ -226,8 +271,8 @@ func (c *core) openMain(dialog string) {
 		c.win.tell("show")
 		return
 	}
-	k, err := spawn("window", windowInit{Dir: c.opt.Dir, Window: ui.WindowOptions{Title: "VView", URL: c.local.URL("main.html"),
-		W: 860, H: 430, Fixed: true, ToTray: true}})
+	k, err := spawn("window", windowInit{Dir: c.opt.Dir, Lang: i18n.Current(), Window: ui.WindowOptions{Title: "VView", URL: c.local.URL("main.html"),
+		W: 860, H: 480, Fixed: true, ToTray: true}})
 	if err != nil {
 		log.Printf("window: %v", err)
 		return
@@ -249,10 +294,13 @@ type state struct {
 	Autostart bool     `json:"autostart"`
 	Restart   bool     `json:"restart"`
 	Active    string   `json:"active"`
+	Who       string   `json:"who"`
 	Peers     []string `json:"peers"`
 	Version   string   `json:"version"`
 	Copyright string   `json:"copyright"`
 	Show      string   `json:"show,omitempty"`
+	Lang      string   `json:"lang"`
+	Account   account  `json:"account"`
 }
 
 func (c *core) state() state {
@@ -261,8 +309,8 @@ func (c *core) state() state {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := state{ID: c.store.ID(), Password: pw, IsDefault: def, Online: c.online, Server: s.Server,
-		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(),
-		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Show: c.show}
+		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(), Who: c.host.Who(), Account: c.account,
+		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Show: c.show, Lang: i18n.Current()}
 	c.show = ""
 	return st
 }
@@ -288,7 +336,7 @@ func (c *core) api() {
 	})
 	ui.JSON(c.local, "/api/settings", func(in struct {
 		Autostart, Restart *bool
-		Server             *string
+		Server, Lang       *string
 	}) (any, error) {
 		if in.Autostart != nil {
 			if err := autostart.Default.Set(*in.Autostart); err != nil {
@@ -303,10 +351,22 @@ func (c *core) api() {
 			if _, err := relay.ServerURL(*in.Server); err != nil {
 				return nil, err
 			}
+			if s.Server != *in.Server {
+				c.cancelSignIn()
+				c.mu.Lock()
+				c.account = account{}
+				c.mu.Unlock()
+			}
 			s.Server = *in.Server
+		}
+		if in.Lang != nil && i18n.Known(*in.Lang) {
+			s.Lang = *in.Lang
 		}
 		if err := c.store.SetSettings(s); err != nil {
 			return nil, err
+		}
+		if s.Lang != i18n.Current() {
+			c.setLang(s.Lang)
 		}
 		if in.Server != nil {
 			c.mu.Lock()
@@ -330,6 +390,11 @@ func (c *core) api() {
 		return nil, clip.System().Set(in.Text)
 	})
 	ui.JSON(c.local, "/api/connect", c.connect)
+	ui.JSON(c.local, "/api/signin", func(in struct{ How, Email string }) (any, error) { return reply(c.signIn(in.How, in.Email)) })
+	ui.JSON(c.local, "/api/code", func(in struct{ Code string }) (any, error) { return reply(c.enterCode(in.Code)) })
+	ui.JSON(c.local, "/api/signout", func(struct{}) (any, error) { return reply(c.signOut()) })
+	ui.JSON(c.local, "/api/signin-cancel", func(struct{}) (any, error) { c.cancelSignIn(); return reply(nil) })
+	ui.JSON(c.local, "/api/forget", func(in struct{ ID string }) (any, error) { return reply(c.store.ForgetPeer(in.ID)) })
 }
 
 func (c *core) connect(in struct {
@@ -352,7 +417,13 @@ func (c *core) connect(in struct {
 			return nil, errors.New("Nhập mật khẩu của máy kia")
 		}
 	}
-	k, err := spawn("viewer", viewerInit{Server: server, Key: c.store.Key(), Target: id, Password: in.Password, Dir: c.opt.Dir})
+	c.mu.Lock()
+	need := c.account.Need && c.account.Email == ""
+	c.mu.Unlock()
+	if need {
+		return nil, session.ErrSignIn
+	}
+	k, err := spawn("viewer", viewerInit{Server: server, Key: c.store.Key(), Target: id, Password: in.Password, Dir: c.opt.Dir, Lang: i18n.Current()})
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +445,11 @@ func (c *core) connect(in struct {
 		<-k.done
 		c.mu.Lock()
 		delete(c.viewers, k)
+		again := len(c.account.Methods) > 0
 		c.mu.Unlock()
+		if again { // the server may have ended the sign-in
+			c.learnAccount(context.Background())
+		}
 	}()
 	return nil, nil
 }

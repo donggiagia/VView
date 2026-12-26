@@ -6,6 +6,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"vview/internal/i18n"
 )
 
 var (
@@ -36,6 +38,7 @@ var (
 	pSetTextColor     = gdi32.NewProc("SetTextColor")
 	pSetBkMode        = gdi32.NewProc("SetBkMode")
 	pGetModuleHandle  = kernel32.NewProc("GetModuleHandleW")
+	pSetWindowText    = user32.NewProc("SetWindowTextW")
 )
 
 type rect struct{ L, T, R, B int32 }
@@ -65,8 +68,8 @@ type msg struct {
 }
 
 const (
-	bannerW = 500
-	bannerB = 164 // the part taken by the buttons
+	bannerW = 560
+	bannerB = 212 // the part taken by the buttons
 )
 
 const (
@@ -84,6 +87,7 @@ type Banner struct {
 	chat func()
 	mu   sync.Mutex
 	text string
+	btns [2]uintptr
 }
 
 var theBanner *Banner // window procedures cannot carry a pointer safely
@@ -104,7 +108,7 @@ var bannerProc = windows.NewCallback(func(h, m, w, l uintptr) uintptr {
 		t, _ := windows.UTF16FromString(b.text)
 		b.mu.Unlock()
 		r.L, r.R = 14*d/96, (bannerW-bannerB)*d/96
-		pDrawText.Call(dc, uintptr(unsafe.Pointer(&t[0])), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x24) // VCENTER|SINGLELINE
+		pDrawText.Call(dc, uintptr(unsafe.Pointer(&t[0])), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x8024) // VCENTER|SINGLELINE|END_ELLIPSIS
 		pEndPaint.Call(h, uintptr(unsafe.Pointer(&ps)))
 		return 0
 	case wmCommand:
@@ -168,11 +172,12 @@ func NewBanner(disconnect, chat func()) *Banner {
 		const topmostToolNoActivate = 0x8 | 0x80 | 0x08000000
 		b.hwnd, _, _ = pCreateWindowEx.Call(topmostToolNoActivate, uintptr(unsafe.Pointer(wc.name)),
 			uintptr(unsafe.Pointer(str("VView"))), 0x80000000, 0, 0, 10, 10, 0, 0, inst, 0)
-		for i, text := range []string{"Ngắt", "Chat"} { // command 1 and 2
-			btn, _, _ := pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(str("BUTTON"))), uintptr(unsafe.Pointer(str(text))),
-				0x50000000, uintptr((bannerW-78-i*74)*d/96), uintptr(9*d/96), uintptr(66*d/96), uintptr(28*d/96), b.hwnd, uintptr(i+1), inst, 0)
-			pSendMessage.Call(btn, wmSetFont, b.font, 1)
+		for i := range b.btns { // command 1 disconnects, 2 opens the chat
+			b.btns[i], _, _ = pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(str("BUTTON"))), 0,
+				0x50000000, uintptr((bannerW-122-i*78)*d/96), uintptr(9*d/96), uintptr((110-i*40)*d/96), uintptr(28*d/96), b.hwnd, uintptr(i+1), inst, 0)
+			pSendMessage.Call(b.btns[i], wmSetFont, b.font, 1)
 		}
+		b.Relabel()
 		close(ready)
 		var m msg
 		for {
@@ -185,6 +190,14 @@ func NewBanner(disconnect, chat func()) *Banner {
 	}()
 	<-ready
 	return b
+}
+
+// Relabel puts the buttons into the current language.
+func (b *Banner) Relabel() {
+	for i, text := range []string{i18n.T("Ngắt"), i18n.T("Chat")} {
+		p, _ := windows.UTF16PtrFromString(text)
+		pSetWindowText.Call(b.btns[i], uintptr(unsafe.Pointer(p)))
+	}
 }
 
 // Show displays text.

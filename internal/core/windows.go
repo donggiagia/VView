@@ -6,16 +6,19 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"vview/internal/clip"
+	"vview/internal/i18n"
 	"vview/internal/proto"
 	"vview/internal/relay"
 	"vview/internal/session"
@@ -23,24 +26,28 @@ import (
 )
 
 type windowInit struct {
-	Dir    string
-	Window ui.WindowOptions
+	Dir, Lang string
+	Window    ui.WindowOptions
 }
 
 type viewerInit struct {
-	Server, Target, Password, Dir string
-	Key                           ed25519.PrivateKey
+	Server, Target, Password, Dir, Lang string
+	Key                                 ed25519.PrivateKey
 }
 
 func webDir(dir string) string { return filepath.Join(dir, "webview") }
 
-// follow obeys the core: "show", "raise" and "quit". gone runs when the core dies.
-func follow(in *bufio.Reader, w *ui.Window, gone func()) {
+// follow obeys the core: "show", "raise", "quit" and "lang xx". gone runs when the core dies.
+func follow(in *bufio.Reader, w *ui.Window, gone, lang func()) {
 	for {
 		line, err := in.ReadString('\n')
 		if err != nil {
 			gone()
 			return
+		}
+		if code, ok := strings.CutPrefix(line, "lang "); ok {
+			i18n.Set(strings.TrimSpace(code))
+			lang()
 		}
 		switch line {
 		case "show\n":
@@ -60,6 +67,7 @@ func RunWindow() error {
 	if err := readInit(in, &i); err != nil {
 		return err
 	}
+	i18n.Set(i.Lang)
 	i.Window.DataDir = webDir(i.Dir)
 	w, err := ui.NewWindow(i.Window)
 	if err != nil {
@@ -68,7 +76,7 @@ func RunWindow() error {
 	if !i.Window.Quiet {
 		w.Show()
 	}
-	go follow(in, w, w.Close) // without the core this window shows nothing useful
+	go follow(in, w, w.Close, func() {}) // without the core this window shows nothing useful
 	w.Run()
 	return nil
 }
@@ -112,6 +120,7 @@ func RunViewer() error {
 	if err := readInit(in, &v.viewerInit); err != nil {
 		return err
 	}
+	i18n.Set(v.Lang)
 	l, err := ui.NewLocal()
 	if err != nil {
 		return err
@@ -134,7 +143,8 @@ func RunViewer() error {
 	}
 	v.close, v.window = w.Close, w.SetMode
 	w.OnClose(v.askClose)
-	go follow(in, w, func() {}) // a restarting core must not end this session
+	// A restarting core must not end this session.
+	go follow(in, w, func() {}, func() { v.tell(session.Ctl{T: "lang", S: i18n.Current()}) })
 	w.Run()
 	if s := v.session(); s != nil {
 		s.Close()
@@ -174,8 +184,14 @@ type pageState struct {
 }
 
 func (v *viewer) tell(x any) {
+	v.mu.Lock()
+	page := v.page
+	v.mu.Unlock()
+	if page == nil {
+		return // the page has not called yet
+	}
 	b, _ := json.Marshal(x)
-	v.page.Write(v.ctx, websocket.MessageText, b)
+	page.Write(v.ctx, websocket.MessageText, b)
 }
 
 func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +202,9 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	v.mu.Lock()
 	v.page, v.ctx = ws, ctx
+	v.mu.Unlock()
 	go v.drive()
 	for {
 		_, b, err := ws.Read(ctx)
@@ -214,6 +232,10 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 			v.mu.Lock()
 			v.asked = time.Time{}
 			v.mu.Unlock()
+		case "focus": // what is copied for other programs stays here
+			if s := v.session(); s != nil {
+				s.ShareClipboard(c.I == 1)
+			}
 		case "folder":
 			if err := openFolder(); err != nil {
 				v.tell(session.Ctl{T: "note", S: err.Error()})
@@ -277,7 +299,7 @@ func (v *viewer) drive() {
 	if b, err := os.ReadFile(v.modeFile()); err == nil {
 		v.tell(session.Ctl{T: "window", S: string(b)})
 	}
-	v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối tới máy " + proto.FormatID(v.Target) + "…", Peer: proto.FormatID(v.Target)})
+	v.tell(pageState{T: "state", S: "connecting", Msg: fmt.Sprintf("Đang kết nối tới máy %s…", proto.FormatID(v.Target)), Peer: proto.FormatID(v.Target)})
 	var deadline time.Time // set while reconnecting
 	rebooting := false
 	for {

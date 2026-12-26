@@ -57,10 +57,17 @@ func NewHost(o HostOptions) *Host {
 }
 
 type pending struct {
+	src   string
 	inbox chan packet
 	turn  chan []proto.ICE
 	gone  context.CancelFunc
 }
+
+const (
+	maxPending   = 24 // callers who have not finished connecting
+	maxPerSource = 8
+	helloWait    = 12 * time.Second // until the password is proven
+)
 
 // Serve answers connection requests until the server connection ends.
 func (h *Host) Serve(ctx context.Context, c *relay.Client) {
@@ -79,12 +86,18 @@ func (h *Host) Serve(ctx context.Context, c *relay.Client) {
 			p := pend[m.SID]
 			switch m.Type {
 			case proto.TIncoming:
-				if len(pend) >= 8 {
+				same := 0
+				for _, q := range pend {
+					if q.src == m.Src {
+						same++
+					}
+				}
+				if len(pend) >= maxPending || same >= maxPerSource {
 					c.Send(proto.Msg{Type: proto.TClose, SID: m.SID})
 					continue
 				}
 				pctx, cancel := context.WithTimeout(ctx, 40*time.Second)
-				p = &pending{inbox: make(chan packet, 8), turn: make(chan []proto.ICE, 1), gone: cancel}
+				p = &pending{src: m.Src, inbox: make(chan packet, 8), turn: make(chan []proto.ICE, 1), gone: cancel}
 				pend[m.SID] = p
 				go func() {
 					defer cancel()
@@ -146,7 +159,10 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		}
 	}()
 
-	msgA, err := p.next(ctx, pkA)
+	// Callers who say nothing must not take up the places of others.
+	soon, cancel := context.WithTimeout(ctx, helloWait)
+	defer cancel()
+	msgA, err := p.next(soon, pkA)
 	if err != nil {
 		return
 	}
@@ -159,7 +175,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	if err != nil || send(packet{K: pkB, D: msgB}) != nil {
 		return
 	}
-	proof, err := p.next(ctx, pkC)
+	proof, err := p.next(soon, pkC)
 	if err != nil {
 		return
 	}
@@ -210,7 +226,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	if err != nil || json.Unmarshal(b, &offer) != nil {
 		return
 	}
-	s := &hostSession{h: h, from: in.From, sel: make(chan int, 4), acks: make(chan uint32, 16)}
+	s := &hostSession{h: h, from: in.From, email: proto.CleanEmail(in.Email), sel: make(chan int, 4), acks: make(chan uint32, 16)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if s.pc, err = newPeer(ice); err != nil {
 		return
@@ -264,6 +280,16 @@ func (h *Host) Active() string {
 	return h.active.from
 }
 
+// Who is the address of the person in control, or "" when it is not known.
+func (h *Host) Who() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.active == nil {
+		return ""
+	}
+	return h.active.email
+}
+
 // Disconnect ends the current session, telling the viewer it was on purpose.
 func (h *Host) Disconnect() {
 	h.mu.Lock()
@@ -311,6 +337,7 @@ func (h *Host) CancelFile(id int64) {
 type hostSession struct {
 	h      *Host
 	from   string
+	email  string // who signed in there, if the server knows
 	pc     *webrtc.PeerConnection
 	ctl    *pipe
 	video  *pipe

@@ -124,3 +124,41 @@ func TestNoPlaintextOnDisk(t *testing.T) {
 		}
 	}
 }
+
+func TestPeersLastUsedFirst(t *testing.T) {
+	d := t.TempDir()
+	s := open(t, d)
+	for _, id := range []string{"111111111", "222222222", "333333333", "111111111"} {
+		if err := s.RememberPeer(id, "mk-"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.ForgetPeer("222222222")
+	s = open(t, d)
+	if got := strings.Join(s.Peers(), " "); got != "111111111 333333333" {
+		t.Fatal(got)
+	}
+	s.d.Recent = nil // as an older version left it
+	if got := strings.Join(s.Peers(), " "); got != "111111111 333333333" {
+		t.Fatal(got)
+	}
+	if p, ok := s.Peer("111111111"); !ok || p != "mk-111111111" {
+		t.Fatal(p, ok)
+	}
+	if _, ok := s.Peer("222222222"); ok {
+		t.Fatal("forgotten password still there")
+	}
+}
+
+func TestEasyPasswordsRefused(t *testing.T) {
+	for _, p := range []string{"12345678", "87654321", "aaaaaaaa", "11112222", "1234567890", "25121990", "19901225", "matkhau123", "Password1", "abcdefgh", "TeamViewer2024"} {
+		if !easy(p) {
+			t.Errorf("%q accepted", p)
+		}
+	}
+	for _, p := range []string{"matkhau-cua-toi", "mậtkhẩu8", "xe-dap-xanh", "0909727811", "testpass99", RandomPassword()} {
+		if easy(p) {
+			t.Errorf("%q refused", p)
+		}
+	}
+}

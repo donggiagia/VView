@@ -9,6 +9,7 @@ import (
 	"os/exec"
 
 	"vview/internal/files"
+	"vview/internal/i18n"
 	"vview/internal/proto"
 	"vview/internal/session"
 	"vview/internal/ui"
@@ -78,7 +79,7 @@ func (c *core) openChat(quiet bool) {
 		c.talk.win.tell(map[bool]string{true: "raise", false: "show"}[quiet])
 		return
 	}
-	k, err := spawn("window", windowInit{Dir: c.opt.Dir, Window: ui.WindowOptions{Title: "VView – Chat", URL: c.local.URL("chat.html"),
+	k, err := spawn("window", windowInit{Dir: c.opt.Dir, Lang: i18n.Current(), Window: ui.WindowOptions{Title: "VView – Chat", URL: c.local.URL("chat.html"),
 		W: 330, H: 460, Corner: true, Quiet: quiet}})
 	if err != nil {
 		log.Printf("chat window: %v", err)
@@ -102,6 +103,7 @@ type talkState struct {
 	With   string         `json:"with"`
 	Active bool           `json:"active"`
 	Items  []session.Item `json:"items"`
+	Lang   string         `json:"lang"`
 }
 
 func (c *core) talkAPI() {
@@ -112,7 +114,7 @@ func (c *core) talkAPI() {
 		if in.V == c.talk.v {
 			return map[string]int{"v": in.V}, nil
 		}
-		return talkState{c.talk.v, proto.FormatID(c.talk.with), active, append([]session.Item{}, c.talk.items...)}, nil
+		return talkState{c.talk.v, proto.FormatID(c.talk.with), active, append([]session.Item{}, c.talk.items...), i18n.Current()}, nil
 	})
 	ui.JSON(c.local, "/api/say", func(in struct{ Text string }) (any, error) { return nil, c.host.Chat(in.Text) })
 	ui.JSON(c.local, "/api/cancel", func(in struct{ ID int64 }) (any, error) { c.host.CancelFile(in.ID); return nil, nil })

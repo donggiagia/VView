@@ -289,3 +289,208 @@ it("counts a whole IPv6 network as one source", () => {
 	expect(sourceKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
 	expect(sourceKey(null)).toBe("unknown");
 });
+
+// Signing in
+
+const HOST = "vview.example";
+
+async function person(key: CryptoKeyPair, server = HOST): Promise<[Peer, Msg]> {
+	const p = new Peer((await dial()).webSocket!);
+	const pub = (await crypto.subtle.exportKey("raw", key.publicKey)) as ArrayBuffer;
+	p.send({ t: "hello", role: "viewer", pub: encode(new Uint8Array(pub)) });
+	const { nonce = "" } = await p.recv();
+	const sign = async (context: string) =>
+		encode(
+			new Uint8Array(
+				await crypto.subtle.sign(
+					"Ed25519",
+					key.privateKey,
+					Uint8Array.from([
+						...new TextEncoder().encode(context),
+						...Uint8Array.from(atob(nonce), (c) => c.charCodeAt(0)),
+					]),
+				),
+			),
+		);
+	p.send({
+		t: "auth",
+		sig: await sign("vview-auth-v1|viewer|"),
+		sig2: await sign(`vview-auth-v2|viewer|${server}|`),
+	});
+	const m = await p.recv();
+	p.id = m.id ?? "";
+	return [p, m];
+}
+
+const mails: Array<{ to: string; subject: string; text: string }> = [];
+async function setUp(over: object = {}): Promise<void> {
+	mails.length = 0;
+	await runInDurableObject(hub(), (instance) => {
+		Object.assign((instance as unknown as { env: object }).env, {
+			GOOGLE_CLIENT_ID: "g-client",
+			GOOGLE_CLIENT_SECRET: "g-secret",
+			MICROSOFT_CLIENT_ID: "m-client",
+			MAIL: { send: async (m: (typeof mails)[0]) => void mails.push(m) },
+			MAIL_FROM: "vview@example.com",
+			SIGN_IN_REQUIRED: "yes",
+			...over,
+		});
+	});
+}
+const lastCode = () => /^\d{6}/.exec(mails.at(-1)!.subject)![0];
+let people = 0;
+const mailbox = () => `person${++people}@example.com`;
+
+it("offers no sign-in and asks for none until it is set up", async () => {
+	const [, m] = await person(await newKey());
+	expect(m).not.toHaveProperty("methods");
+	await pair();
+});
+
+it("lets nobody control a machine before signing in, then says who it is", async () => {
+	await setUp();
+	const h = await join("host");
+	const key = await newKey();
+	const [p, welcome] = await person(key);
+	expect(welcome).toMatchObject({ methods: ["google", "microsoft", "email"], need: true });
+	p.send({ t: "connect", target: h.id });
+	expect(await p.recv()).toMatchObject({ t: "error", err: "signin" });
+
+	const email = mailbox();
+	p.send({ t: "signin", how: "email", email: ` ${email.toUpperCase()} ` });
+	expect(await p.recv()).toEqual({ t: "signin", how: "email", email });
+	expect(mails[0]).toMatchObject({ to: email });
+	p.send({ t: "code", how: "email", code: lastCode() });
+	expect(await p.recv()).toEqual({ t: "signed", email });
+	p.send({ t: "connect", target: h.id });
+	expect((await p.recv()).t).toBe("connected");
+	expect(await h.recv()).toMatchObject({ t: "incoming", from: p.id, email });
+
+	// The device stays signed in, but another cannot claim that, and neither
+	// can a server that passes on an answer meant for itself.
+	const [again, back] = await person(key);
+	expect(back.email).toBe(email);
+	expect((await person(await newKey()))[1]).not.toHaveProperty("email");
+	const [fooled, m] = await person(key, "evil.example");
+	expect(m).not.toHaveProperty("email");
+	fooled.send({ t: "connect", target: h.id });
+	expect(await fooled.recv()).toMatchObject({ err: "signin" });
+
+	again.send({ t: "signout" });
+	expect(await again.recv()).toEqual({ t: "signed", email: "" });
+	again.send({ t: "connect", target: h.id });
+	expect(await again.recv()).toMatchObject({ err: "signin" });
+	await setUp({ SIGN_IN_REQUIRED: "no" });
+	again.send({ t: "connect", target: h.id });
+	expect((await again.recv()).t).toBe("connected");
+});
+
+it("allows five guesses at a mailed code", async () => {
+	await setUp();
+	const [p] = await person(await newKey());
+	p.send({ t: "signin", how: "email", email: mailbox() });
+	await p.recv();
+	const right = lastCode();
+	for (let i = 0; i < 5; i++) {
+		p.send({ t: "code", how: "email", code: right === "000000" ? "000001" : "000000" });
+		expect(await p.recv()).toEqual({ t: "error", err: "code" });
+	}
+	p.send({ t: "code", how: "email", code: right });
+	expect(await p.recv()).toEqual({ t: "error", err: "code" });
+});
+
+it("forgets a mailed code after ten minutes and after one use", async () => {
+	await setUp();
+	const key = await newKey();
+	const [p] = await person(key);
+	p.send({ t: "signin", how: "email", email: mailbox() });
+	await p.recv();
+	await runInDurableObject(hub(), (_, state) =>
+		state.storage.sql.exec("UPDATE codes SET until = ? WHERE id = ?", Date.now() - 1, p.id),
+	);
+	p.send({ t: "code", how: "email", code: lastCode() });
+	expect(await p.recv()).toMatchObject({ err: "code" });
+	p.send({ t: "signin", how: "email", email: mailbox() });
+	await p.recv();
+	for (const want of ["signed", "error"]) {
+		p.send({ t: "code", how: "email", code: lastCode() });
+		expect((await p.recv()).t).toBe(want);
+	}
+});
+
+it("does not let anyone flood a mailbox", async () => {
+	await setUp();
+	const email = mailbox();
+	const answers: Array<string | undefined> = [];
+	for (let i = 0; i < 4; i++) {
+		src = `203.0.113.${i + 1}`;
+		const [p] = await person(await newKey());
+		p.send({ t: "signin", how: "email", email });
+		answers.push((await p.recv()).err);
+	}
+	expect(answers).toEqual([undefined, undefined, undefined, "codes"]);
+	expect(mails).toHaveLength(3);
+	const [p] = await person(await newKey());
+	for (const bad of ["x", "a@b", "a b@example.com", "a@example.com\nBcc: b@example.com", ""]) {
+		p.send({ t: "signin", how: "email", email: bad });
+		expect(await p.recv()).toMatchObject({ err: "email" });
+	}
+});
+
+const idToken = (claims: object) =>
+	`x.${btoa(JSON.stringify(claims)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}.x`;
+
+it.each([
+	["google", "http://127.0.0.1:50123", "https://accounts.google.com", "g-client"],
+	[
+		"microsoft",
+		"http://localhost:50123",
+		"https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
+		"m-client",
+	],
+])("signs in with %s", async (how, redirect, iss, aud) => {
+	await setUp();
+	const [p] = await person(await newKey());
+	const email = mailbox();
+	const calls: Array<URLSearchParams> = [];
+	const attempt = async (change: object, back = redirect) => {
+		p.send({ t: "signin", how });
+		const { url = "" } = await p.recv();
+		const q = new URL(url).searchParams;
+		expect(q.get("client_id")).toBe(aud);
+		expect(url).not.toContain("secret");
+		vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+			calls.push(init.body as URLSearchParams);
+			const good = { iss, aud, nonce: q.get("nonce"), exp: Date.now() / 1000 + 300 };
+			return Response.json({
+				id_token: idToken({ ...good, email, email_verified: true, ...change }),
+			});
+		});
+		p.send({ t: "code", how, code: "from-browser", verifier: "v", redirect: back });
+		return p.recv();
+	};
+	expect(await attempt({})).toEqual({ t: "signed", email });
+	expect(Object.fromEntries(calls[0])).toMatchObject({
+		code: "from-browser",
+		code_verifier: "v",
+		redirect_uri: redirect,
+	});
+	expect(calls[0].has("client_secret")).toBe(how === "google");
+	const refused = { t: "error", err: "code" };
+	expect(await attempt({ nonce: "someone else's" })).toEqual(refused);
+	expect(await attempt({ aud: "another app" })).toEqual(refused);
+	expect(await attempt({ iss: "https://evil.example" })).toEqual(refused);
+	expect(await attempt({ exp: Date.now() / 1000 - 600 })).toEqual(refused);
+	if (how === "google") expect(await attempt({ email_verified: false })).toEqual(refused);
+	const before = calls.length;
+	expect(await attempt({}, "https://evil.example/cb")).toEqual(refused);
+	expect(calls).toHaveLength(before); // the code went nowhere
+	p.send({ t: "code", how, code: "again", verifier: "v", redirect });
+	expect(await p.recv()).toEqual(refused); // each start is good for one try
+});
+
+it("publishes what it keeps about people", async () => {
+	const r = await exports.default.fetch("https://vview.example/privacy");
+	expect(r.status).toBe(200);
+	expect(await r.text()).toContain("Đăng xuất");
+});

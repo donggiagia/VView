@@ -1,5 +1,7 @@
 // Drives a VView page over WebView2's debugging port.
 //   node page.js PORT viewer SHOT_DIR   control window, opposite "e2e host"
+//   node page.js PORT signin SHOT_DIR SERVER LOG ID PASSWORD   languages, saved list and signing
+//                                       in, with "cf dev --mode signin" writing to LOG
 //   node page.js PORT host SHOT_DIR     chat and main windows, opposite "e2e talk"
 const fs = require('fs');
 const [port, what, dir] = process.argv.slice(2);
@@ -185,4 +187,76 @@ async function quit() {
   await sleep(1500);
 }
 
-({ viewer, host, quit })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });
+// The last code the trial server would have mailed.
+async function mailedCode(log) {
+  for (let i = 0; i < 40; i++, await sleep(250)) {
+    const code = [...fs.readFileSync(log, 'utf8').matchAll(/Subject: (\d{6})/g)].at(-1);
+    if (code) return code[1];
+  }
+  throw new Error('no mail');
+}
+
+async function signin() {
+  const [server, log, id, password] = process.argv.slice(5);
+  const m = await open('main.html');
+  await m.until('page ready', "typeof st === 'object' && !!st.lang");
+  await m.js(`act('settings', { server: ${JSON.stringify(server)}, restart: false, lang: 'vi' })`);
+  await m.until('online', 'st.online && !!st.account.methods');
+  check('asks for a sign-in', await m.js("st.account.need && !st.account.email && !document.getElementById('who').hidden"));
+
+  await m.js("open('sign')");
+  for (const code of ['vi', 'en', 'zh', 'ja', 'ko', 'ru', 'fr', 'de']) {
+    await m.js(`document.getElementById('lang').value='${code}';document.getElementById('lang').onchange({target:document.getElementById('lang')})`);
+    await m.until('language ' + code, `lang==='${code}' && document.getElementById('lang').value==='${code}'`);
+    // Nothing may be cut off, in the window or in any dialog.
+    for (const d of ['', 'sign', 'password', 'server', 'quit', 'about']) {
+      await m.js(d ? `open('${d}')` : "document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+      const cut = await m.js(`[...document.querySelectorAll('button,label,p,h1,h2,span,output,select')].filter(e=>{const r=e.getBoundingClientRect();
+        return r.width && (e.scrollWidth>e.clientWidth+1 && getComputedStyle(e).display!=='inline' || r.right>innerWidth+1 || r.bottom>innerHeight+1 || r.top<-1)}).map(e=>e.id+':'+e.textContent.trim().slice(0,30)).join(' | ')`);
+      check(`${code} ${d || 'window'} fits`, !cut, cut);
+      if (!d || d === 'sign') await m.shot(`lang-${code}-${d || 'window'}`);
+    }
+    await m.js("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  }
+  await m.js("act('settings', { lang: 'vi' })");
+
+  // Connecting asks for the sign-in first, then goes ahead by itself.
+  await m.js(`document.getElementById('target').value='${id}';document.getElementById('tpw').value='${password}'`);
+  await m.click('#connect .primary');
+  await m.until('sign-in asked for', "document.getElementById('dsign').open");
+  await m.js("document.getElementById('email').value='not an address'");
+  await m.click('#sendcode');
+  await m.until('bad address refused', "document.querySelector('#dsign .error').textContent==='Email không hợp lệ'");
+  await m.js("document.getElementById('email').value='nguoi.thu@example.com'");
+  await m.click('#sendcode');
+  await m.until('code step', "!document.getElementById('s-code').hidden && document.getElementById('codeto').textContent.includes('nguoi.thu@example.com')");
+  await m.shot('sign-code');
+  const right = await mailedCode(log);
+  await m.js(`document.getElementById('code').value='${right === '111111' ? '222222' : '111111'}'`);
+  await m.click('#checkcode');
+  await m.until('wrong code refused', "document.querySelector('#dsign .error').textContent.startsWith('Mã không đúng')");
+  await m.js(`document.getElementById('code').value='${right.slice(0, 3)} ${right.slice(3)}'`);
+  await m.click('#checkcode');
+  await m.until('signed in', "st.account.email==='nguoi.thu@example.com' && !document.getElementById('dsign').open");
+  await m.until('machine remembered', `st.peers.includes('${id}')`, 20000);
+  const v = await open('viewer.html');
+  await v.until('control window live', "document.getElementById('veil').hidden");
+  await v.js("send({t:'close'})").catch(() => {});
+
+  await m.js("document.getElementById('target').value='';document.getElementById('tpw').value=''");
+  await m.click('#target');
+  await m.until('list on click', "!document.getElementById('known').hidden && document.querySelectorAll('#known li').length===1");
+  await m.shot('list');
+  check('password stays hidden', await m.js(`!document.documentElement.outerHTML.includes('${password}') && !JSON.stringify(st).includes('${password}')`));
+  await m.click('#known li b');
+  check('choosing fills the form', await m.js(`document.getElementById('target').value.replace(/ /g,'')==='${id}' && document.getElementById('tpw').placeholder.length===8`));
+  await m.shot('chosen');
+  await m.js("open('sign')");
+  await m.shot('sign-in-done');
+  await m.click('#signout');
+  await m.until('signed out', "!st.account.email && !document.getElementById('s-pick').hidden");
+  const odd = m.errors.filter(e => !/422 .*\/api\/(signin|code)$/.test(e)); // the two refusals above
+  check('no page errors', !odd.length, odd.join('\n'));
+}
+
+({ viewer, host, quit, signin })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });

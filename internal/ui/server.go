@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"vview/internal/i18n"
 )
 
 //go:embed web
@@ -46,6 +48,10 @@ func NewLocal() (*Local, error) {
 		return nil, err
 	}
 	l.mux.Handle("/", http.FileServerFS(web))
+	l.Handle("/words.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Write(i18n.Script())
+	})
 	srv := &http.Server{Handler: l, ReadHeaderTimeout: 5 * time.Second}
 	go srv.Serve(ln)
 	return l, nil

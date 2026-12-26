@@ -58,6 +58,7 @@ var (
 	ErrWrongPassword = errors.New("Sai mật khẩu")
 	ErrOffline       = errors.New("Máy kia không trực tuyến hoặc sai ID")
 	ErrBusy          = errors.New("Máy kia đang được người khác điều khiển")
+	ErrSignIn        = errors.New("Bạn cần đăng nhập trước khi điều khiển máy khác")
 	ErrRate          = errors.New("Thử quá nhiều lần, chờ một phút rồi kết nối lại")
 	ErrNoPath        = errors.New("Không mở được đường truyền giữa hai máy")
 	ErrLost          = errors.New("Mất kết nối")

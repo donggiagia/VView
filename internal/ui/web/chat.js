@@ -5,7 +5,7 @@ let v = -1, timer = 0;
 async function api(path, body) {
   const r = await fetch('api/' + path, { method: 'POST', body: JSON.stringify(body || {}) });
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error || 'Có lỗi, thử lại');
+  if (!r.ok) throw new Error(tr(j.error) || t('Có lỗi, thử lại'));
   return j;
 }
 function note(text) {
@@ -26,11 +26,12 @@ async function refresh() {
     const s = await api('talk', { v });
     if (s.v === v) return;
     v = s.v;
+    if (s.lang !== lang) { setLang(s.lang); talk.clear(); }
     if (s.with !== who) { talk.clear(); who = s.with; }
     for (const it of s.items) talk.item(it);
     talk.enable(s.active);
     $('kick').hidden = !s.active;
-    $('with').textContent = s.active ? `Máy ${s.with} đang điều khiển máy này` : 'Phiên điều khiển đã kết thúc';
+    $('with').textContent = s.active ? t('Máy {0} đang điều khiển máy này', s.with) : t('Phiên điều khiển đã kết thúc');
   } catch { /* the app is restarting */ }
 }
 $('kick').onclick = () => tell('disconnect').then(refresh);

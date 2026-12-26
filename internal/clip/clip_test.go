@@ -53,4 +53,17 @@ func TestSync(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("new text not sent")
 	}
+	s.Hold(true)
+	b.Set("chép cho chương trình khác")
+	b.Set("chép sau cùng")
+	quiet("held")
+	s.Hold(false)
+	select {
+	case x := <-got:
+		if x != "chép sau cùng" {
+			t.Fatal(x)
+		}
+	case <-time.After(150 * time.Millisecond):
+		t.Fatal("not sent at once after the hold")
+	}
 }

@@ -17,14 +17,14 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
     const u = ['B', 'KB', 'MB', 'GB', 'TB'];
     let i = 0;
     for (; n >= 1000 && i < 4; i++) n /= 1024;
-    return n.toLocaleString('vi', { maximumFractionDigits: i && n < 100 ? 1 : 0 }) + ' ' + u[i];
+    return n.toLocaleString(lang, { maximumFractionDigits: i && n < 100 ? 1 : 0 }) + ' ' + u[i];
   };
   const stateText = it => ({
-    wait: 'Đang chờ',
-    run: `${it.size ? Math.floor(it.done / it.size * 100) : 0}% của ${size(it.size)}`,
-    ok: `${it.mine ? 'Đã gửi' : 'Đã nhận'}, ${size(it.size)}`,
-    stop: 'Đã hủy',
-    fail: it.err || 'Không gửi được',
+    wait: t('Đang chờ'),
+    run: t('{0}% của {1}', it.size ? Math.floor(it.done / it.size * 100) : 0, size(it.size)),
+    ok: it.mine ? t('Đã gửi, {0}', size(it.size)) : t('Đã nhận, {0}', size(it.size)),
+    stop: t('Đã hủy'),
+    fail: tr(it.err) || t('Không gửi được'),
   })[it.state];
 
   function fill(row, it) {
@@ -36,12 +36,12 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
       if (moving) {
         const p = el('progress');
         p.setAttribute('aria-label', it.name);
-        const b = el('button', '', 'Hủy');
+        const b = el('button', '', t('Hủy'));
         b.type = 'button';
         b.onclick = () => cancel(it.id);
         row.append(p, b);
       } else if (it.state === 'ok' && !it.mine) {
-        const b = el('button', '', 'Mở thư mục');
+        const b = el('button', '', t('Mở thư mục'));
         b.type = 'button';
         b.onclick = folder;
         row.append(b);
@@ -53,8 +53,10 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
   function item(it) {
     const end = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     let row = rows.get(it.id);
-    if (!row) {
+    if (row) row.it = it;
+    else {
       row = el('li', (it.mine ? 'mine' : 'theirs') + (it.state ? ' file' : ''));
+      row.it = it;
       rows.set(it.id, row);
       list.append(row);
     }
@@ -63,10 +65,10 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
   }
   const count = () => {
     waiting.hidden = !queue.length;
-    waiting.textContent = `Còn ${queue.length} file đang chờ`;
+    waiting.textContent = t('Còn {0} file đang chờ', queue.length);
   };
   // One at a time: the browser allows few requests at once, and a waiting
-  // file must not keep "Hủy" from getting through.
+  // file must not keep the cancel button from getting through.
   async function next() {
     if (busy) return;
     busy = true;
@@ -80,16 +82,16 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
     busy = false;
   }
   function add(files) {
-    if (!on) { note('Chưa kết nối nên chưa gửi được file'); return; }
+    if (!on) { note(t('Chưa kết nối nên chưa gửi được file')); return; }
     queue.push(...files);
     count();
     next();
   }
   function submit() {
-    const t = box.value.trim();
-    if (!t || !on) return;
+    const text = box.value.trim();
+    if (!text || !on) return;
     box.value = '';
-    say(t);
+    say(text);
   }
   root.querySelector('form').onsubmit = e => { e.preventDefault(); submit(); };
   box.onkeydown = e => {
@@ -106,7 +108,7 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
     const files = [];
     for (const i of e.dataTransfer.items) {
       if (i.kind !== 'file') continue;
-      if (i.webkitGetAsEntry()?.isDirectory) note('Chưa gửi được cả thư mục. Nén thành một file rồi gửi');
+      if (i.webkitGetAsEntry()?.isDirectory) note(t('Chưa gửi được cả thư mục. Nén thành một file rồi gửi'));
       else files.push(i.getAsFile());
     }
     if (files.length) add(files);
@@ -114,6 +116,7 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
   return {
     item, add,
     focus: () => box.focus(),
+    relabel() { for (const row of rows.values()) { delete row.dataset.state; fill(row, row.it); } count(); },
     clear() { rows.clear(); list.replaceChildren(); },
     enable(v) {
       on = v;

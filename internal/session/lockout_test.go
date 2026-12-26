@@ -49,6 +49,24 @@ func TestSuccessResets(t *testing.T) {
 	}
 }
 
+func TestHourlyLimit(t *testing.T) {
+	c := newClock()
+	l := NewLockout(c.now)
+	for i := range attemptsPerH { // many machines, each guessing slowly
+		if ok, _ := l.Begin(fmt.Sprint(i)); !ok {
+			t.Fatal(i)
+		}
+		c.t = c.t.Add(3 * time.Second)
+	}
+	if ok, wait := l.Begin("x"); ok || wait != time.Hour-attemptsPerH*3*time.Second {
+		t.Fatal(ok, wait)
+	}
+	c.t = c.t.Add(time.Hour)
+	if ok, _ := l.Begin("x"); !ok {
+		t.Fatal("still blocked after an hour")
+	}
+}
+
 func TestGlobalLimit(t *testing.T) {
 	c := newClock()
 	l := NewLockout(c.now)

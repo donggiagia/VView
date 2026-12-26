@@ -13,7 +13,7 @@
     <p class="field">
       <span class="label">ID</span>
       <output id="id" class="digits">— — —</output>
-      <button type="button" id="copy" class="ghost">Chép</button>
+      <button type="button" id="copy" class="ghost" title="Chép ID và mật khẩu để gửi cho người điều khiển">Chép</button>
     </p>
     <p class="field">
       <span class="label">Mật khẩu</span>
@@ -27,18 +27,20 @@
   </section>
 
   <form class="other" id="connect" aria-labelledby="h-other">
-    <h2 id="h-other">Điều khiển máy khác</h2>
-    <p class="field">
+    <div class="row spread"><h2 id="h-other">Điều khiển máy khác</h2>
+    <button type="button" id="who" class="link" hidden></button></div>
+    <div class="field combo">
       <label for="target">ID</label>
-      <input id="target" class="digits" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="15" list="known" required>
-      <datalist id="known"></datalist>
-    </p>
+      <input id="target" class="digits" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="15" required
+        role="combobox" aria-expanded="false" aria-controls="known" aria-autocomplete="list">
+      <ul id="known" role="listbox" aria-label="Các máy đã kết nối" hidden></ul>
+    </div>
     <p class="field">
       <label for="tpw">Mật khẩu</label>
       <input id="tpw" type="password" class="digits small" autocomplete="off" spellcheck="false">
     </p>
     <div class="row spread">
-      <label class="check"><input type="checkbox" id="remember"> Nhớ mật khẩu</label>
+      <label class="check"><input type="checkbox" id="remember" checked> Nhớ mật khẩu</label>
       <button type="submit" class="primary">Kết nối</button>
     </div>
     <p id="cerr" class="error" role="alert"></p>
@@ -53,8 +55,11 @@
 
 <footer>
   <p id="status" class="status" role="status"><i></i><span>Đang mở…</span></p>
+  <select id="lang" aria-label="Ngôn ngữ"></select>
+  <div class="row">
   <label class="check"><input type="checkbox" id="autostart"> Chạy cùng Windows</label>
   <label class="check"><input type="checkbox" id="restart"> Tự chạy lại khi lỗi</label>
+  </div>
   <nav>
     <button type="button" id="hide" class="link" title="Chỉ còn biểu tượng cạnh đồng hồ. VView vẫn nhận kết nối">Thu xuống khay</button>
     <button type="button" id="settings" class="link">Máy chủ</button>
@@ -91,6 +96,36 @@
   </form>
 </dialog>
 
+<dialog id="dsign" aria-labelledby="dsign-h">
+  <form method="dialog">
+    <h2 id="dsign-h">Đăng nhập để điều khiển máy khác</h2>
+    <div id="s-pick" class="steps">
+      <p>Người ngồi ở máy kia sẽ thấy email của bạn.</p>
+      <button type="button" id="google">Tiếp tục với Google (Gmail)</button>
+      <button type="button" id="microsoft">Tiếp tục với Microsoft (Hotmail, Live, Outlook)</button>
+      <div id="bymail" class="steps">
+        <label for="email">Hoặc nhập email của bạn</label>
+        <div class="row"><input id="email" type="text" inputmode="email" autocomplete="off" spellcheck="false" maxlength="254">
+        <button type="submit" id="sendcode" class="primary">Gửi mã</button></div>
+      </div>
+    </div>
+    <div id="s-code" class="steps" hidden>
+      <p id="codeto"></p>
+      <label for="code">Mã 6 chữ số</label>
+      <div class="row"><input id="code" class="digits small" inputmode="numeric" autocomplete="off" maxlength="7">
+      <button type="submit" id="checkcode" class="primary">Xác nhận</button></div>
+    </div>
+    <div id="s-browser" class="steps" hidden><p>Đăng nhập trong trình duyệt vừa mở, rồi quay lại đây.</p></div>
+    <div id="s-in" class="steps" hidden><p id="signedas" class="selectable"></p></div>
+    <p class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" id="other" class="left" hidden>Dùng cách khác</button>
+      <button type="button" id="signout" class="left" hidden>Đăng xuất</button>
+      <button type="button" value="cancel">Đóng</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dquit" aria-labelledby="dquit-h">
   <form method="dialog">
     <h2 id="dquit-h">Thoát VView?</h2>
@@ -110,6 +145,8 @@
     <div class="row end"><button type="submit" class="primary">Đóng</button></div>
   </form>
 </dialog>
+<script src="words.js"></script>
+<script src="i18n.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

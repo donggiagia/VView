@@ -1,3 +1,4 @@
+import { privacy } from "./privacy.ts";
 import { sourceKey } from "./source.ts";
 
 export { Hub } from "./hub.ts";
@@ -7,6 +8,9 @@ export default {
 		const { pathname, host } = new URL(request.url);
 		if (pathname === "/healthz") {
 			return new Response("ok");
+		}
+		if (pathname === "/privacy") {
+			return privacy();
 		}
 		if (pathname !== "/ws") {
 			return new Response("Not found", { status: 404 });
@@ -28,6 +32,7 @@ export default {
 		const hub = ctx.exports.Hub.getByName("hub", { locationHint: "apac" });
 		const forwarded = new Request(request);
 		forwarded.headers.set("X-VView-Source", src);
+		forwarded.headers.set("X-VView-Host", host);
 		return hub.fetch(forwarded);
 	},
 } satisfies ExportedHandler<Env>;

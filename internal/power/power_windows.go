@@ -6,6 +6,8 @@ import (
 	"log"
 
 	"golang.org/x/sys/windows"
+
+	"vview/internal/i18n"
 )
 
 // Delay is how many seconds people at the machine are warned ahead.
@@ -36,7 +38,7 @@ func Restart(force bool) error {
 		log.Printf("restart: %v", err)
 		return ErrRefused
 	}
-	text, _ := windows.UTF16PtrFromString("Người đang điều khiển từ xa bằng VView yêu cầu khởi động lại máy này.")
+	text, _ := windows.UTF16PtrFromString(i18n.T("Người đang điều khiển từ xa bằng VView yêu cầu khởi động lại máy này."))
 	if err := windows.InitiateSystemShutdownEx(nil, text, Delay, force, true,
 		windows.SHTDN_REASON_MAJOR_OTHER|windows.SHTDN_REASON_FLAG_PLANNED); err != nil {
 		log.Printf("restart: %v", err)

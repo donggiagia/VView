@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -145,11 +146,26 @@ func token() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// sourceKey is the name under which attempts from an address are counted. One
+// IPv6 customer owns a whole /64, so the lower half says nothing.
+func sourceKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap().WithZone(""); a.Is4() {
+		return a.String()
+	}
+	p, _ := a.Prefix(64)
+	return p.String()
+}
+
 func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	src, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		src = r.RemoteAddr
 	}
+	src = sourceKey(src)
 	if !s.hello.allow(src) {
 		http.Error(w, "too many requests", http.StatusTooManyRequests)
 		return

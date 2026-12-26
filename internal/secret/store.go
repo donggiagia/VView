@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -14,6 +16,7 @@ import (
 type Settings struct {
 	RestartOnCrash bool   `json:"restart_on_crash"`
 	Server         string `json:"server"`
+	Lang           string `json:"lang,omitempty"` // of the interface
 }
 
 type fileData struct {
@@ -23,7 +26,8 @@ type fileData struct {
 	IsDefault bool              `json:"is_default"`
 	CleanExit bool              `json:"clean_exit"`
 	Settings  Settings          `json:"settings"`
-	Peers     map[string][]byte `json:"peers,omitempty"` // protected
+	Peers     map[string][]byte `json:"peers,omitempty"`  // protected
+	Recent    []string          `json:"recent,omitempty"` // keys of Peers, last used first
 }
 
 // Store holds the identity, the one active password and settings. Every
@@ -171,6 +175,9 @@ func (s *Store) SetDefault(pw string) error {
 	if !validDefault(pw) {
 		return ErrTooShort
 	}
+	if easy(pw) {
+		return ErrEasy
+	}
 	return s.update(func() { s.pw, s.d.IsDefault = pw, true })
 }
 
@@ -230,25 +237,41 @@ func (s *Store) Peer(id string) (string, bool) {
 	return string(pw), err == nil
 }
 
-// Peers lists the IDs with a remembered password.
+// Peers lists the IDs with a remembered password, last used first.
 func (s *Store) Peers() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ids := make([]string, 0, len(s.d.Peers))
-	for id := range s.d.Peers {
-		ids = append(ids, id)
+	for _, id := range s.d.Recent {
+		if s.d.Peers[id] != nil && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.d.Peers)) { // saved by an older version
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
 	}
 	return ids
 }
 
-// RememberPeer saves another machine's password.
+func (s *Store) forgetLocked(id string) {
+	delete(s.d.Peers, id)
+	s.d.Recent = slices.DeleteFunc(s.d.Recent, func(x string) bool { return x == id })
+}
+
+// RememberPeer saves another machine's password and puts it first in Peers.
 func (s *Store) RememberPeer(id, pw string) error {
 	b, err := protect([]byte(pw))
 	if err != nil {
 		return err
 	}
-	return s.update(func() { s.d.Peers[id] = b })
+	return s.update(func() {
+		s.forgetLocked(id)
+		s.d.Peers[id] = b
+		s.d.Recent = slices.Insert(s.d.Recent, 0, id)
+	})
 }
 
 // ForgetPeer removes a remembered password.
-func (s *Store) ForgetPeer(id string) error { return s.update(func() { delete(s.d.Peers, id) }) }
+func (s *Store) ForgetPeer(id string) error { return s.update(func() { s.forgetLocked(id) }) }

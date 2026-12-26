@@ -7,6 +7,8 @@ import (
 	webview2 "github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
+
+	"vview/internal/i18n"
 )
 
 var (
@@ -35,9 +37,16 @@ var (
 // ErrNoWebView means Microsoft's WebView2 component is missing.
 var ErrNoWebView = errors.New("Máy này thiếu Microsoft Edge WebView2 Runtime. Cài từ trang của Microsoft rồi mở lại VView")
 
-// PrepareProcess makes coordinates real pixels on every monitor. Call it
+// PrepareProcess limits where libraries load from and makes coordinates real
+// pixels on every monitor. Call it
 // first, in every process that captures or draws.
 func PrepareProcess() {
+	// Libraries come from Windows' own folder only. The WebView2 package asks
+	// for its loader by name first, which would run a file of that name lying
+	// next to vview.exe, in Downloads for instance.
+	if p := kernel32.NewProc("SetDefaultDllDirectories"); p.Find() == nil {
+		p.Call(0x800) // LOAD_LIBRARY_SEARCH_SYSTEM32
+	}
 	if pSetDpiCtx.Find() == nil {
 		pSetDpiCtx.Call(^uintptr(3)) // per-monitor aware, version 2 (-4)
 	}
@@ -241,7 +250,7 @@ func (w *Window) Raise() {
 
 // Alert shows a plain message box.
 func Alert(text string) {
-	t, _ := windows.UTF16PtrFromString(text)
+	t, _ := windows.UTF16PtrFromString(i18n.T(text))
 	c, _ := windows.UTF16PtrFromString("VView")
 	windows.MessageBox(0, t, c, windows.MB_OK|windows.MB_ICONINFORMATION|windows.MB_SETFOREGROUND)
 }

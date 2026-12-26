@@ -1,5 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
 
+import {
+	authorizeURL,
+	digest,
+	isProvider,
+	mailCode,
+	methods,
+	newCode,
+	parseEmail,
+	redeem,
+} from "./accounts.ts";
+import type { Accounts } from "./accounts.ts";
 import { decode, encode, MAX_MESSAGE, parse, parseID, verifyAuth } from "./protocol.ts";
 import type { ICE, Msg, Role } from "./protocol.ts";
 
@@ -11,6 +22,12 @@ const SESSIONS_PER_VIEWER = 4;
 const CALLS_REMEMBERED = 100;
 const TURN_PER_HOUR = 60;
 const TURN_TTL = 12 * 3600; // seconds; bounds how long one session can be relayed
+const SIGNED_IN_FOR = 180 * 24 * HOUR;
+const CODE_FOR = 10 * 60_000;
+const CODE_TRIES = 5;
+/** Codes sent per hour to one address, for one device and from one source. */
+const CODES = { to: 3, dev: 5, src: 10 };
+const CODES_IN_ALL = 200;
 const STUN: ICE = { urls: ["stun:stun.cloudflare.com:3478"] };
 
 /**
@@ -20,11 +37,15 @@ const STUN: ICE = { urls: ["stun:stun.cloudflare.com:3478"] };
 interface State {
 	cid: string;
 	src: string;
+	/** The name this server was reached under. */
+	host: string;
 	stage: "hello" | "auth" | "verifying" | "ready" | "gone";
 	role?: Role;
 	pub?: string;
 	nonce?: string;
 	id?: string;
+	/** Whether the device answered in a way meant for this server alone. */
+	bound?: boolean;
 	/** Open sessions, with the cid of the other side. */
 	calls: Array<{ sid: string; peer: string }>;
 }
@@ -61,6 +82,8 @@ export class Hub extends DurableObject<Env> {
 		ctx.storage.sql.exec(`
 			CREATE TABLE IF NOT EXISTS devices (pub TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE) WITHOUT ROWID;
 			CREATE TABLE IF NOT EXISTS quota (key TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
+			CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, email TEXT NOT NULL, since INTEGER NOT NULL) WITHOUT ROWID;
+			CREATE TABLE IF NOT EXISTS codes (id TEXT PRIMARY KEY, email TEXT NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
 		`);
 		this.wake();
 	}
@@ -98,6 +121,7 @@ export class Hub extends DurableObject<Env> {
 			st: {
 				cid: token(),
 				src: request.headers.get("X-VView-Source") ?? "unknown",
+				host: request.headers.get("X-VView-Host") ?? "",
 				stage: "hello",
 				calls: [],
 			},
@@ -187,6 +211,8 @@ export class Hub extends DurableObject<Env> {
 		}
 		c.st.stage = "verifying"; // a message arriving meanwhile is refused
 		const ok = await verifyAuth(pub, nonce, sig, role);
+		const sig2 = decode(m.sig2);
+		const bound = ok && !!sig2?.length && (await verifyAuth(pub, nonce, sig2, role, c.st.host));
 		if (!this.alive(c)) {
 			return;
 		}
@@ -201,7 +227,8 @@ export class Hub extends DurableObject<Env> {
 			return;
 		}
 		clearTimeout(c.timer);
-		c.st = { cid: c.st.cid, src: c.st.src, stage: "ready", role, id, calls: [] };
+		const { cid, src, host } = c.st;
+		c.st = { cid, src, host, stage: "ready", role, id, bound, calls: [] };
 		this.save(c);
 		if (role === "host") {
 			const old = this.hosts.get(id);
@@ -210,7 +237,16 @@ export class Hub extends DurableObject<Env> {
 				this.drop(old, 1000, "replaced");
 			} // the same machine came back
 		}
-		send(c, { t: "welcome", id, ice: [STUN] });
+		const welcome: Msg = { t: "welcome", id, ice: [STUN] };
+		const ways = methods(this.accounts());
+		if (role === "viewer" && ways.length > 0) {
+			Object.assign(welcome, { methods: ways, need: this.accounts().required });
+			const email = this.emailOf(c);
+			if (email !== null) {
+				welcome.email = email;
+			}
+		}
+		send(c, welcome);
 	}
 
 	/** Returns the device's permanent ID, or null if its source made too many. */
@@ -255,7 +291,136 @@ export class Hub extends DurableObject<Env> {
 		return true;
 	}
 
+	private accounts(): Accounts {
+		const e = this.env;
+		return {
+			client: { google: e.GOOGLE_CLIENT_ID, microsoft: e.MICROSOFT_CLIENT_ID },
+			googleSecret: e.GOOGLE_CLIENT_SECRET,
+			mail: e.MAIL,
+			mailFrom: e.MAIL_FROM,
+			required: e.SIGN_IN_REQUIRED === "yes",
+		};
+	}
+
+	/** Who is at this device, if they signed in from it not too long ago. */
+	private emailOf(c: Conn): string | null {
+		if (c.st.bound !== true || c.st.id === undefined) {
+			return null;
+		}
+		const [p] = this.ctx.storage.sql
+			.exec<{ email: string }>(
+				"SELECT email FROM people WHERE id = ? AND since > ?",
+				c.st.id,
+				Date.now() - SIGNED_IN_FOR,
+			)
+			.toArray();
+		return p?.email ?? null;
+	}
+
+	private signedIn(c: Conn, email: string): void {
+		this.ctx.storage.sql.exec(
+			"INSERT INTO people (id, email, since) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET email = ?2, since = ?3",
+			c.st.id,
+			email,
+			Date.now(),
+		);
+		send(c, { t: "signed", email });
+	}
+
+	private async signIn(c: Conn, m: Msg): Promise<void> {
+		const { sql } = this.ctx.storage;
+		const a = this.accounts();
+		const { id } = c.st;
+		const fail = (err: string) => send(c, { t: "error", err });
+		if (c.st.role !== "viewer" || c.st.bound !== true || id === undefined) {
+			fail("bad");
+			return;
+		}
+		if (m.t === "signout") {
+			sql.exec("DELETE FROM people WHERE id = ?", id);
+			sql.exec("DELETE FROM codes WHERE id = ?", id);
+			send(c, { t: "signed", email: "" });
+			return;
+		}
+		if (!methods(a).includes(m.how ?? "")) {
+			fail("bad");
+			return;
+		}
+		if (m.t === "signin" && isProvider(m.how)) {
+			c.st.nonce = encode(crypto.getRandomValues(new Uint8Array(24)));
+			this.save(c);
+			send(c, { t: "signin", how: m.how, url: authorizeURL(a, m.how, c.st.nonce) });
+		} else if (m.t === "code" && isProvider(m.how)) {
+			const { nonce } = c.st;
+			delete c.st.nonce; // good for one try
+			this.save(c);
+			if (nonce === undefined || !this.take(`oauth|${c.st.src}`, 30)) {
+				fail(nonce === undefined ? "code" : "rate");
+				return;
+			}
+			const { code = "", verifier = "", redirect = "" } = m;
+			const email = await redeem(a, m.how, { code, verifier, redirect }, nonce);
+			if (!this.alive(c)) {
+				return;
+			}
+			if (email === null) {
+				fail("code");
+			} else {
+				this.signedIn(c, email);
+			}
+		} else if (m.t === "signin") {
+			const email = parseEmail(m.email);
+			if (email === null) {
+				fail("email");
+				return;
+			}
+			if (
+				!this.take(`mail-src|${c.st.src}`, CODES.src) ||
+				!this.take(`mail-dev|${id}`, CODES.dev) ||
+				!this.take(`mail-to|${email}`, CODES.to) ||
+				!this.take("mail", CODES_IN_ALL)
+			) {
+				fail("codes");
+				return;
+			}
+			const code = newCode();
+			sql.exec("DELETE FROM codes WHERE id = ? OR until < ?", id, Date.now());
+			sql.exec(
+				"INSERT INTO codes (id, email, hash, tries, until) VALUES (?, ?, ?, 0, ?)",
+				id,
+				email,
+				await digest(id, email, code),
+				Date.now() + CODE_FOR,
+			);
+			const sent = await mailCode(a, email, code);
+			if (this.alive(c)) {
+				send(c, sent ? { t: "signin", how: "email", email } : { t: "error", err: "mail" });
+			}
+		} else {
+			const typed = (m.code ?? "").replaceAll(/\s/g, "");
+			// Counted before comparing, so that trying many at once gains nothing.
+			const [kept] = sql
+				.exec<{ email: string; hash: string }>(
+					"UPDATE codes SET tries = tries + 1 WHERE id = ? AND until > ? AND tries < ? RETURNING email, hash",
+					id,
+					Date.now(),
+					CODE_TRIES,
+				)
+				.toArray();
+			if (!kept || (await digest(id, kept.email, typed)) !== kept.hash) {
+				fail("code");
+				return;
+			}
+			sql.exec("DELETE FROM codes WHERE id = ?", id);
+			this.signedIn(c, kept.email);
+		}
+	}
+
 	private async handle(c: Conn, m: Msg): Promise<void> {
+		if (m.t === "signin" || m.t === "code" || m.t === "signout") {
+			await this.signIn(c, m);
+			return;
+		}
 		if (m.t === "connect") {
 			await this.call(c, m);
 			return;
@@ -294,6 +459,11 @@ export class Hub extends DurableObject<Env> {
 			fail("bad");
 			return;
 		}
+		const email = this.emailOf(c);
+		if (email === null && this.accounts().required && methods(this.accounts()).length > 0) {
+			fail("signin");
+			return;
+		}
 		const host = this.hosts.get(id);
 		if (!host) {
 			fail("offline");
@@ -304,7 +474,11 @@ export class Hub extends DurableObject<Env> {
 		this.remember(c, sid, host);
 		this.remember(host, sid, c);
 		send(c, { t: "connected", sid, target: id });
-		send(host, { t: "incoming", sid, from: c.st.id, src: c.st.src });
+		const incoming: Msg = { t: "incoming", sid, from: c.st.id, src: c.st.src };
+		if (email !== null) {
+			incoming.email = email;
+		}
+		send(host, incoming);
 	}
 
 	/** Relay access for two machines that cannot reach each other directly. */

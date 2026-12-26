@@ -12,6 +12,7 @@ const input = e => { if (live) send({ t: 'in', e }); };
 let queue = Promise.resolve();
 async function paint(buf) {
   const v = new DataView(buf), seq = v.getUint32(0), w = v.getUint16(4), h = v.getUint16(6);
+  if (w > 16384 || h > 16384 || w * h > 1 << 27) throw new Error('picture too large');
   let p = 10;
   const jobs = [];
   for (let n = v.getUint16(8); n > 0; n--) {
@@ -34,27 +35,41 @@ ws.onmessage = m => {
   const c = JSON.parse(m.data);
   switch (c.t) {
     case 'state': return state(c);
+    case 'lang': return relabel(c.s);
     case 'mons': return monitors(c.mons || [], c.i || 0);
     case 'window': mode = c.s; return;
     case 'leave': return askLeave();
-    case 'cursor': canvas.style.cursor = c.s || 'default'; return;
+    case 'cursor': canvas.style.cursor = /^[a-z-]+$/.test(c.s) ? c.s : 'default'; return;
     case 'block': block = !!c.i; note(''); return;
     case 'caps': can = new Set((c.s || '').split(' ')); return offer();
     case 'item': talk.item(c.item); if (!c.item.mine) showTalk(true); return;
-    case 'note': return note(c.s, 5000);
-    case 'audio': soundOn = false; showSound(); return note(c.s, 6000);
-    case 'reboot': return note(c.s || 'Máy kia sắp khởi động lại', 8000);
-    case 'refuse': return note('Windows chặn thao tác này: cửa sổ đang chạy quyền quản trị', 4000);
+    case 'note': return note(tr(c.s), 5000);
+    case 'audio': soundOn = false; showSound(); return note(tr(c.s), 6000);
+    case 'reboot': return note(tr(c.s) || t('Máy kia sắp khởi động lại'), 8000);
+    case 'refuse': return note(t('Windows chặn thao tác này: cửa sổ đang chạy quyền quản trị'), 4000);
   }
 };
 ws.onclose = () => state({ s: 'ended', msg: 'Phiên đã kết thúc' });
 
 function note(text, ms) {
   clearTimeout(noteTimer);
-  $('note').textContent = text || (block ? 'Máy kia đang ở màn hình khóa hoặc hộp thoại UAC' : '');
+  $('note').textContent = text || (block ? t('Máy kia đang ở màn hình khóa hoặc hộp thoại UAC') : '');
   if (ms) noteTimer = setTimeout(() => note(''), ms);
 }
+let said = {}, mons = [[], 0];
+function relabel(code) {
+  setLang(code);
+  $('msg').textContent = tr(said.msg);
+  name(...mons);
+  showFull();
+  showFit();
+  showSound();
+  offer();
+  note('');
+  talk.relabel();
+}
 function state(c) {
+  said = c;
   if (c.peer) $('peer').textContent = c.peer;
   live = c.s === 'live';
   held.clear();
@@ -63,15 +78,16 @@ function state(c) {
   if (live) { player?.port.postMessage('reset'); } else { can.clear(); }
   offer();
   $('veil').hidden = live;
-  $('msg').textContent = c.msg || '';
+  $('msg').textContent = tr(c.msg);
   const stopped = c.s === 'error' || c.s === 'ended';
   $('choices').hidden = !stopped || ws.readyState !== 1;
   $('pw').hidden = !c.askpw;
   if (c.askpw) { $('pw').value = ''; $('pw').focus(); }
-  if (live) { block = false; note(''); if (!$('talk').contains(document.activeElement)) canvas.focus(); }
+  if (live) { focused(document.hasFocus()); block = false; note(''); if (!$('talk').contains(document.activeElement)) canvas.focus(); }
 }
-function monitors(list, cur) {
-  const names = list.map((m, i) => (m.All ? (list.length === 3 ? 'Cả hai màn hình' : 'Tất cả màn hình') : `Màn hình ${i + 1}`)
+function name(list, cur) {
+  mons = [list, cur];
+  const names = list.map((m, i) => (m.All ? (list.length === 3 ? t('Cả hai màn hình') : t('Tất cả màn hình')) : t('Màn hình {0}', i + 1))
     + ` (${m.W}×${m.H})`);
   $('mon').hidden = list.length < 2;
   $('mon').replaceChildren(...names.map((n, i) => new Option(n, i, false, i === cur)));
@@ -81,10 +97,13 @@ function monitors(list, cur) {
       const l = document.createElement('label'), r = document.createElement('input');
       l.className = 'check';
       r.type = 'radio'; r.name = 'mon'; r.value = i; r.checked = i === cur;
-      l.append(r, ' ' + n + (list[i].Primary && list.length > 1 ? ', chính' : ''));
+      l.append(r, ' ' + n + (list[i].Primary && list.length > 1 ? ', ' + t('chính') : ''));
       return l;
     }));
   }
+}
+function monitors(list, cur) {
+  name(list, cur);
   if (!asked) ask();
   // The other side starts from its main monitor after a reconnection.
   else if (again) { if (chosen !== null && chosen !== cur && chosen < list.length) send({ t: 'mon', i: chosen }); }
@@ -113,10 +132,14 @@ function setMode(m, save) {
   if (m !== 'full') before = m;
   const full = m === 'full';
   document.body.classList.toggle('full', full);
-  $('full').setAttribute('aria-pressed', full);
-  $('full').textContent = full ? 'Thoát toàn màn hình' : 'Toàn màn hình';
+  showFull();
   layBar();
   send({ t: 'window', s: m, i: save ? 1 : 0 });
+}
+function showFull() {
+  const full = document.body.classList.contains('full');
+  $('full').setAttribute('aria-pressed', full);
+  $('full').textContent = full ? t('Thoát toàn màn hình') : t('Toàn màn hình');
 }
 $('full').onclick = () => { setMode(document.body.classList.contains('full') ? before : 'full'); canvas.focus(); };
 // The toolbar can be put away, leaving a tab at the top edge. Full screen
@@ -143,11 +166,15 @@ $('stop').onclick = askLeave;
 $('dleave').addEventListener('close', () => { send({ t: 'stay' }); canvas.focus(); });
 $('mon').onchange = e => { pickMon(+e.target.value); canvas.focus(); };
 $('fit').onclick = () => {
-  const on = $('stage').classList.toggle('fit');
-  $('fit').textContent = on ? 'Vừa khung' : 'Kích thước thật';
-  $('fit').setAttribute('aria-pressed', on);
+  $('stage').classList.toggle('fit');
+  showFit();
   canvas.focus();
 };
+function showFit() {
+  const on = $('stage').classList.contains('fit');
+  $('fit').textContent = on ? t('Vừa khung') : t('Kích thước thật');
+  $('fit').setAttribute('aria-pressed', on);
+}
 $('combo').onchange = e => {
   const pick = e.target.value, keys = pick.split(' ').filter(Boolean);
   e.target.value = '';
@@ -159,12 +186,12 @@ $('combo').onchange = e => {
 
 // What an older VView on the other side cannot do stays switched off.
 function offer() {
-  const old = live ? 'Máy kia cần VView bản mới hơn' : '';
+  const old = live ? t('Máy kia cần VView bản mới hơn') : '';
   $('reboot').disabled = !can.has('reboot');
   $('sound').disabled = !can.has('audio');
   $('file').disabled = !can.has('file');
-  $('sound').title = can.has('audio') ? 'Nghe âm thanh đang phát trên máy kia' : old;
-  $('file').title = can.has('file') ? 'Có thể kéo thả file vào cửa sổ này' : old;
+  $('sound').title = can.has('audio') ? t('Nghe âm thanh đang phát trên máy kia') : old;
+  $('file').title = can.has('file') ? t('Có thể kéo thả file vào cửa sổ này') : old;
   talk.enable(can.has('chat'));
   if (can.has('audio') && soundOn) send({ t: 'audio', i: 1 }); // after a reconnection
 }
@@ -173,7 +200,7 @@ $('dreboot').querySelector('form').onsubmit = () => send({ t: 'reboot', i: $('fo
 
 // Chat and files
 const talk = setupTalk({
-  root: $('talk'), note: t => note(t, 5000),
+  root: $('talk'), note: text => note(text, 5000),
   say: s => send({ t: 'chat', s }),
   cancel: n => send({ t: 'cancel', n }),
   folder: () => send({ t: 'folder' }),
@@ -190,7 +217,7 @@ $('file').onclick = () => { showTalk(true); $('talk').querySelector('input[type=
 // Sound
 let soundOn = false, player = null;
 function showSound() {
-  $('sound').textContent = soundOn ? 'Âm thanh: bật' : 'Âm thanh: tắt';
+  $('sound').textContent = soundOn ? t('Âm thanh: bật') : t('Âm thanh: tắt');
   $('sound').setAttribute('aria-pressed', soundOn);
 }
 $('sound').onclick = async () => {
@@ -206,7 +233,7 @@ $('sound').onclick = async () => {
       console.error(e);
       soundOn = false;
       showSound();
-      return note('Máy này không phát được âm thanh', 5000);
+      return note(t('Máy này không phát được âm thanh'), 5000);
     }
   }
   player?.port.postMessage('reset');
@@ -271,7 +298,10 @@ addEventListener('keyup', e => {
   e.preventDefault();
   input({ t: 'k', c });
 });
+const focused = on => send({ t: 'focus', i: on ? 1 : 0 });
+addEventListener('focus', () => focused(true));
 addEventListener('blur', () => {
+  focused(false);
   if (live) send({ t: 'rel' });
   held.clear();
 });

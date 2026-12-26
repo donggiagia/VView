@@ -11,6 +11,7 @@ const (
 	lockMax      = 60 * time.Minute
 	lockForget   = 24 * time.Hour
 	attemptsPerM = 30 // across all sources
+	attemptsPerH = 120
 )
 
 // Lockout slows down password guessing.
@@ -18,7 +19,7 @@ type Lockout struct {
 	mu     sync.Mutex
 	now    func() time.Time
 	src    map[string]*guesser
-	recent []time.Time
+	recent []time.Time // attempts of the last hour
 }
 
 type guesser struct {
@@ -48,11 +49,15 @@ func (l *Lockout) Begin(src string) (ok bool, wait time.Duration) {
 	if g != nil && t.Before(g.until) {
 		return false, g.until.Sub(t)
 	}
-	for len(l.recent) > 0 && t.Sub(l.recent[0]) >= time.Minute {
+	for len(l.recent) > 0 && t.Sub(l.recent[0]) >= time.Hour {
 		l.recent = l.recent[1:]
 	}
-	if len(l.recent) >= attemptsPerM {
-		return false, time.Minute - t.Sub(l.recent[0])
+	if n := len(l.recent); n >= attemptsPerH {
+		return false, time.Hour - t.Sub(l.recent[0])
+	} else if n >= attemptsPerM {
+		if d := t.Sub(l.recent[n-attemptsPerM]); d < time.Minute {
+			return false, time.Minute - d
+		}
 	}
 	l.recent = append(l.recent, t)
 	if g == nil {
@@ -67,9 +72,13 @@ func (l *Lockout) Begin(src string) (ok bool, wait time.Duration) {
 	return true, 0
 }
 
-// Success clears a source's record.
+// Success clears a source's record, and its last attempt no longer counts
+// against everyone.
 func (l *Lockout) Success(src string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if n := len(l.recent); n > 0 {
+		l.recent = l.recent[:n-1]
+	}
 	delete(l.src, src)
 }

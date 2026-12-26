@@ -20,13 +20,38 @@ export interface Msg {
 	data?: string;
 	err?: string;
 	ice?: Array<ICE>;
+	/** Like sig, but over the server's name too, so it is worthless elsewhere. */
+	sig2?: string;
+	/** Ways to sign in: google, microsoft, email. */
+	how?: string;
+	methods?: Array<string>;
+	/** Controlling other machines takes signing in first. */
+	need?: boolean;
+	email?: string;
+	url?: string;
+	code?: string;
+	verifier?: string;
+	redirect?: string;
 }
 
 export type Role = "host" | "viewer";
 
 export const MAX_MESSAGE = 64 << 10;
 
-const TEXT_FIELDS = ["role", "pub", "sig", "target", "sid", "data"] as const;
+const TEXT_FIELDS = [
+	"role",
+	"pub",
+	"sig",
+	"target",
+	"sid",
+	"data",
+	"sig2",
+	"how",
+	"email",
+	"code",
+	"verifier",
+	"redirect",
+] as const;
 
 /** Reads a client's message, or returns null if it is not one. */
 export function parse(raw: string | ArrayBuffer): Msg | null {
@@ -82,8 +107,11 @@ export async function verifyAuth(
 	nonce: Uint8Array<ArrayBuffer>,
 	sig: Uint8Array<ArrayBuffer>,
 	role: Role,
+	server?: string,
 ): Promise<boolean> {
-	const context = new TextEncoder().encode(`vview-auth-v1|${role}|`);
+	const context = new TextEncoder().encode(
+		server === undefined ? `vview-auth-v1|${role}|` : `vview-auth-v2|${role}|${server}|`,
+	);
 	const signed = new Uint8Array(context.length + nonce.length);
 	signed.set(context);
 	signed.set(nonce, context.length);

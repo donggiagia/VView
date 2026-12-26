@@ -67,6 +67,8 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 				return m, ErrLost
 			case m.Type == proto.TError && m.Err == proto.ErrOffline:
 				return m, ErrOffline
+			case m.Type == proto.TError && m.Err == proto.ErrSignIn:
+				return m, ErrSignIn
 			case m.Type == proto.TError && m.Err == proto.ErrRate:
 				return m, ErrRate
 			case m.Type == proto.TError:
@@ -219,7 +221,11 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 			if v.clip != nil {
 				v.clip.Remote(c.S)
 			}
-		default:
+		case CMons, CCursor, CBlocked, CRefused, CCaps, CAudio, CRestart:
+			// Anything else could pass for a message of our own program.
+			if len(c.Mons) > 64 || len(c.S) > 1000 {
+				return
+			}
 			o.OnCtl(c)
 		}
 	})
@@ -287,6 +293,14 @@ func (v *Viewer) finish(err error) {
 
 // Send delivers a control message to the host.
 func (v *Viewer) Send(c Ctl) error { return v.ctl.sendCtl(c) }
+
+// ShareClipboard says whether what is copied on this machine now goes to the
+// other one. While off, only its last text is sent later on.
+func (v *Viewer) ShareClipboard(on bool) {
+	if v.clip != nil {
+		v.clip.Hold(!on)
+	}
+}
 
 // Chat sends a message.
 func (v *Viewer) Chat(text string) error { return v.talk.chat(text) }

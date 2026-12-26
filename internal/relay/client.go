@@ -21,6 +21,10 @@ import (
 type Client struct {
 	ID  string
 	ICE []proto.ICE
+	// What the server says about signing in, to a viewer.
+	Methods []string
+	Need    bool
+	Email   string
 	// Trace, when set right after Dial, sees every message sent. For tests.
 	Trace func(proto.Msg)
 
@@ -65,6 +69,19 @@ func ServerURL(s string) (string, error) {
 	return u.String(), nil
 }
 
+// serverName is the host as the server sees it in a request.
+func serverName(addr string) string {
+	u, err := url.Parse(addr)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	if u.Scheme == "wss" {
+		return strings.TrimSuffix(host, ":443")
+	}
+	return strings.TrimSuffix(host, ":80")
+}
+
 // Dial connects and signs in with the device key.
 func Dial(ctx context.Context, server string, key ed25519.PrivateKey, role string) (*Client, error) {
 	addr, err := ServerURL(server)
@@ -100,12 +117,13 @@ func Dial(ctx context.Context, server string, key ed25519.PrivateKey, role strin
 	if err != nil {
 		return nil, err
 	}
-	wel, err := step(proto.Msg{Type: proto.TAuth, Sig: proto.SignAuth(key, ch.Nonce, role)}, proto.TWelcome)
+	wel, err := step(proto.Msg{Type: proto.TAuth, Sig: proto.SignAuth(key, ch.Nonce, role),
+		Sig2: proto.SignAuthFor(key, ch.Nonce, role, serverName(addr))}, proto.TWelcome)
 	if err != nil {
 		return nil, err
 	}
 	ok = true
-	c := &Client{ID: wel.ID, ICE: wel.ICE, ws: ws, in: make(chan proto.Msg, 64)}
+	c := &Client{ID: wel.ID, ICE: wel.ICE, Methods: wel.Methods, Need: wel.Need, Email: proto.CleanEmail(wel.Email), ws: ws, in: make(chan proto.Msg, 64)}
 	c.ctx, c.stop = context.WithCancel(context.Background())
 	go c.read()
 	go c.ping()
