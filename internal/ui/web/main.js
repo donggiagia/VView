@@ -29,6 +29,7 @@ function render() {
   $('activetext').textContent = st.who ? t('{1} (máy {0}) đang điều khiển máy này', pretty(st.active), st.who)
     : t('Máy {0} đang điều khiển máy này', pretty(st.active));
   renderAccount();
+  renderService();
   $('version').textContent = t('Phiên bản {0}', st.version);
   $('copyright').textContent = st.copyright;
   showSaved();
@@ -62,7 +63,7 @@ $('lang').onchange = e => act('settings', { lang: e.target.value }).catch(err =>
 let putAway = false;
 function open(which) {
   putAway = which === 'quit-only';
-  const d = $({ quit: 'dquit', 'quit-only': 'dquit', about: 'dabout', server: 'dserver', password: 'dpw', sign: 'dsign' }[which]);
+  const d = $({ quit: 'dquit', 'quit-only': 'dquit', about: 'dabout', server: 'dserver', password: 'dpw', sign: 'dsign', secure: 'dsecure' }[which]);
   if (d.open) return;
   for (const o of document.querySelectorAll('dialog[open]')) o.close();
   const err = d.querySelector('.error');
@@ -86,6 +87,33 @@ function submit(dialog, f) {
 submit($('dpw'), () => act('password', { action: 'set', value: $('newpw').value }));
 submit($('dserver'), () => act('settings', { server: $('server').value }));
 submit($('dabout'), async () => {});
+
+// The Windows service for the sign-in, lock and UAC screens
+let busy = false;
+function renderService() {
+  const s = st.service, fine = s.linked && !s.old;
+  $('svc').className = 'status ' + (fine ? 'on' : s.installed ? 'off' : '');
+  $('svc').lastElementChild.textContent = busy ? t('Đang chờ Windows…')
+    : fine ? t('Dịch vụ đang chạy')
+      : s.old ? t('Dịch vụ thuộc bản VView khác. Bấm Cài lại để cập nhật')
+        : s.linked === false && s.running ? t('Dịch vụ đang chạy cho người dùng khác của máy này')
+          : s.installed ? t('Dịch vụ đã cài nhưng không chạy') : t('Chưa cài dịch vụ');
+  $('svcon').textContent = s.installed ? t('Cài lại') : t('Cài dịch vụ');
+  $('svcoff').hidden = !s.installed;
+  $('svcon').disabled = $('svcoff').disabled = busy;
+}
+async function service(install) {
+  const err = $('dsecure').querySelector('.error');
+  err.textContent = '';
+  busy = true;
+  renderService();
+  try { st = await api('service', { install }); } catch (x) { err.textContent = x.message; }
+  busy = false;
+  render();
+}
+$('secure').onclick = () => open('secure');
+$('svcoff').onclick = () => service(false);
+$('dsecure').querySelector('form').onsubmit = e => { e.preventDefault(); service(true); };
 
 // Signing in. Once it is done the connection asked for goes ahead.
 let after = false;

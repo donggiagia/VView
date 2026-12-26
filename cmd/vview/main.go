@@ -20,6 +20,7 @@ import (
 
 	"vview/internal/core"
 	"vview/internal/secret"
+	"vview/internal/service"
 	"vview/internal/supervise"
 	"vview/internal/ui"
 )
@@ -79,9 +80,15 @@ func main() {
 	hidden := flag.Bool("hidden", false, "start in the notification area")
 	restarted := flag.Bool("restarted", false, "internal")
 	adopt := flag.Int("adopt", 0, "internal")
+	owner := flag.String("owner", "", "internal")
 	flag.Parse()
 	ui.PrepareProcess()
 	dir := dataDir()
+	switch *role {
+	case "install", "uninstall", "service", "agent":
+		runService(*role, *owner)
+		return
+	}
 	openLog(dir)
 	log.SetPrefix(fmt.Sprintf("[%s %d] ", map[bool]string{true: "main", false: *role}[*role == ""], os.Getpid()))
 
@@ -101,6 +108,33 @@ func main() {
 		if err == ui.ErrNoWebView {
 			ui.Alert(err.Error())
 		}
+		os.Exit(1)
+	}
+}
+
+// runService plays the parts that run with full rights. They take nothing
+// from the folders and settings of whoever started them.
+func runService(role, owner string) {
+	dir, err := service.DataDir()
+	switch {
+	case err != nil:
+	case role == "install":
+		if err = service.Install(owner); err != nil {
+			openLog(dir)
+		}
+	case role == "uninstall":
+		err = service.Uninstall()
+	default:
+		openLog(dir)
+		log.SetPrefix(fmt.Sprintf("[%s %d] ", role, os.Getpid()))
+		if role == "service" {
+			err = service.Run(dir)
+		} else {
+			err = service.RunAgent()
+		}
+	}
+	if err != nil {
+		log.Printf("%s: %v", role, err)
 		os.Exit(1)
 	}
 }

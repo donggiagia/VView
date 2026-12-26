@@ -28,6 +28,7 @@ type fileData struct {
 	Settings  Settings          `json:"settings"`
 	Peers     map[string][]byte `json:"peers,omitempty"`  // protected
 	Recent    []string          `json:"recent,omitempty"` // keys of Peers, last used first
+	Extra     []byte            `json:"extra,omitempty"`  // protected; the service's
 }
 
 // Store holds the identity, the one active password and settings. Every
@@ -224,6 +225,23 @@ func (s *Store) Settings() Settings {
 
 // SetSettings saves settings.
 func (s *Store) SetSettings(v Settings) error { return s.update(func() { s.d.Settings = v }) }
+
+// Extra is what SetExtra saved, or nil.
+func (s *Store) Extra() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, _ := unprotect(s.d.Extra)
+	return b
+}
+
+// SetExtra keeps b, protected like a password.
+func (s *Store) SetExtra(b []byte) error {
+	p, err := protect(b)
+	if err != nil {
+		return err
+	}
+	return s.update(func() { s.d.Extra = p })
+}
 
 // Peer returns a remembered password for another machine.
 func (s *Store) Peer(id string) (string, bool) {

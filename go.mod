@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	filippo.io/cpace v0.0.0-20210101143347-24d601e2e469
 	fyne.io/systray v1.12.2
+	github.com/Microsoft/go-winio v0.6.4
 	github.com/coder/websocket v1.8.17
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
 	github.com/pion/ice/v4 v4.4.10

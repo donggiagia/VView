@@ -46,12 +46,18 @@ const (
 	CCaps    = "caps"   // host → viewer: S lists what this version can do
 	CChat    = "chat"   // both ways: S
 	CAudio   = "audio"  // viewer → host: I=1 send sound; host → viewer: it stopped, S says why
+	CWatch   = "watch"  // viewer → host: I=0 stops the pictures for a while, I=1 goes on
+	CSAS     = "sas"    // viewer → host: press Ctrl+Alt+Del; host → viewer: S is what went wrong
 	CRestart = "reboot" // viewer → host: I=1 closes programs by force; host → viewer: S is what went wrong, if anything
 )
 
 // caps is what this version offers. Older versions send nothing, and close
 // the channels they do not know.
 const caps = "chat file audio reboot"
+
+// CapSecure, followed by an ID, names where this machine's sign-in, lock and
+// UAC screens can be seen and used, with the same password.
+const CapSecure = "secure:"
 
 // Errors a viewer can meet.
 var (

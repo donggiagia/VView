@@ -45,6 +45,7 @@ ws.onmessage = m => {
     case 'item': talk.item(c.item); if (!c.item.mine) showTalk(true); return;
     case 'note': return note(tr(c.s), 5000);
     case 'audio': soundOn = false; showSound(); return note(tr(c.s), 6000);
+    case 'sas': return note(tr(c.s), 6000);
     case 'reboot': return note(tr(c.s) || t('Máy kia sắp khởi động lại'), 8000);
     case 'refuse': return note(t('Windows chặn thao tác này: cửa sổ đang chạy quyền quản trị'), 4000);
   }
@@ -178,6 +179,7 @@ function showFit() {
 $('combo').onchange = e => {
   const pick = e.target.value, keys = pick.split(' ').filter(Boolean);
   e.target.value = '';
+  if (pick === '!sas') { send({ t: 'sas' }); canvas.focus(); return; }
   if (pick === '!reboot') { $('force').checked = false; $('dreboot').showModal(); return; }
   for (const c of keys) input({ t: 'k', c, d: true });
   for (const c of keys.reverse()) input({ t: 'k', c });
@@ -188,6 +190,8 @@ $('combo').onchange = e => {
 function offer() {
   const old = live ? t('Máy kia cần VView bản mới hơn') : '';
   $('reboot').disabled = !can.has('reboot');
+  $('sas').disabled = !can.has('sas');
+  $('sas').title = can.has('sas') || !live ? '' : t('Trên máy kia, bấm Màn hình khóa rồi cài dịch vụ thì mới dùng được phím này');
   $('sound').disabled = !can.has('audio');
   $('file').disabled = !can.has('file');
   $('sound').title = can.has('audio') ? t('Nghe âm thanh đang phát trên máy kia') : old;

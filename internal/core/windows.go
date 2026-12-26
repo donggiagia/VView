@@ -108,7 +108,7 @@ type viewer struct {
 	window func(mode string)
 
 	mu     sync.Mutex
-	live   *session.Viewer
+	live   *session.Both
 	reboot bool      // the other machine is restarting
 	asked  time.Time // when the page was told to ask about closing
 }
@@ -167,7 +167,7 @@ func (v *viewer) askClose() bool {
 	return true
 }
 
-func (v *viewer) session() *session.Viewer {
+func (v *viewer) session() *session.Both {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.live
@@ -252,7 +252,7 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 			if s := v.session(); s != nil {
 				s.CancelFile(int64(c.N))
 			}
-		case session.CInput, session.CAck, session.CMonitor, session.CRelease, session.CAudio, session.CRestart:
+		case session.CInput, session.CAck, session.CMonitor, session.CRelease, session.CAudio, session.CRestart, session.CSAS:
 			if s := v.session(); s != nil {
 				s.Send(c)
 			}
@@ -260,13 +260,16 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (v *viewer) connect() (*session.Viewer, error) {
-	c, err := relay.Dial(v.ctx, v.Server, v.Key, proto.RoleViewer)
-	if err != nil {
-		return nil, errors.New("Không nối được tới máy chủ trung gian. Kiểm tra mạng và địa chỉ máy chủ")
+func (v *viewer) connect() (*session.Both, error) {
+	dial := func(ctx context.Context) (*relay.Client, error) {
+		c, err := relay.Dial(ctx, v.Server, v.Key, proto.RoleViewer)
+		if err != nil {
+			return nil, errNoReach
+		}
+		return c, nil
 	}
 	up := make(chan struct{})
-	s, err := session.Connect(v.ctx, c, v.Target, v.Password, session.ViewerOptions{
+	s, err := session.ConnectBoth(v.ctx, dial, v.Target, v.Password, session.ViewerOptions{
 		Clip:    clip.System(),
 		OnFrame: func(b []byte) { <-up; v.page.Write(v.ctx, websocket.MessageBinary, b) },
 		OnCtl: func(c session.Ctl) {

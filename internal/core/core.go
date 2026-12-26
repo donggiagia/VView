@@ -53,6 +53,7 @@ type core struct {
 	show    string // dialog the main window should open
 	talk    talk
 	account account
+	link    link
 }
 
 // Run works until the user quits. It must be called on the main thread.
@@ -80,7 +81,7 @@ func Run(opt Options) error {
 	}
 	i18n.Set(s.Lang)
 	autostart.Default.Refresh()
-	c := &core{opt: opt, store: st, viewers: map[*child]bool{}, marker: filepath.Join(opt.Dir, "window.open")}
+	c := &core{opt: opt, store: st, viewers: map[*child]bool{}, marker: filepath.Join(opt.Dir, "window.open"), link: link{changed: make(chan struct{}, 1)}}
 	if c.local, err = ui.NewLocal(); err != nil {
 		return err
 	}
@@ -97,6 +98,7 @@ func Run(opt Options) error {
 		OnItem:    c.said,
 		OnChange: func(id string) {
 			c.talkChanged(id)
+			c.linkChanged()
 			if id == "" {
 				c.banner.Hide()
 			} else {
@@ -105,6 +107,7 @@ func Run(opt Options) error {
 		},
 	})
 	go c.dialLoop()
+	go c.linkLoop()
 	_, err = os.Stat(c.marker)
 	if !opt.Hidden || (opt.Restarted && err == nil) {
 		c.openMain("")
@@ -130,6 +133,7 @@ func bannerText(id, email string) string {
 // setLang changes the language of everything on screen at once.
 func (c *core) setLang(code string) {
 	i18n.Set(code)
+	c.linkChanged()
 	c.banner.Relabel()
 	if id := c.host.Active(); id != "" {
 		c.banner.Show(bannerText(id, c.host.Who()))
@@ -206,6 +210,7 @@ func (c *core) quit() {
 	if err := c.store.MarkCleanExit(); err != nil {
 		log.Printf("save: %v", err)
 	}
+	c.linkQuit()
 	c.host.Disconnect()
 	c.mu.Lock()
 	kids := []*child{c.win, c.talk.win}
@@ -301,6 +306,7 @@ type state struct {
 	Show      string   `json:"show,omitempty"`
 	Lang      string   `json:"lang"`
 	Account   account  `json:"account"`
+	Service   link     `json:"service"`
 }
 
 func (c *core) state() state {
@@ -309,7 +315,7 @@ func (c *core) state() state {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := state{ID: c.store.ID(), Password: pw, IsDefault: def, Online: c.online, Server: s.Server,
-		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(), Who: c.host.Who(), Account: c.account,
+		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(), Who: c.host.Who(), Account: c.account, Service: c.link,
 		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Show: c.show, Lang: i18n.Current()}
 	c.show = ""
 	return st
@@ -320,6 +326,7 @@ func (c *core) api() {
 		if err != nil {
 			return nil, err
 		}
+		c.linkChanged()
 		return c.state(), nil
 	}
 	ui.JSON(c.local, "/api/state", func(struct{}) (any, error) { return c.state(), nil })
@@ -390,6 +397,7 @@ func (c *core) api() {
 		return nil, clip.System().Set(in.Text)
 	})
 	ui.JSON(c.local, "/api/connect", c.connect)
+	ui.JSON(c.local, "/api/service", func(in struct{ Install bool }) (any, error) { return reply(c.secureScreens(in.Install)) })
 	ui.JSON(c.local, "/api/signin", func(in struct{ How, Email string }) (any, error) { return reply(c.signIn(in.How, in.Email)) })
 	ui.JSON(c.local, "/api/code", func(in struct{ Code string }) (any, error) { return reply(c.enterCode(in.Code)) })
 	ui.JSON(c.local, "/api/signout", func(struct{}) (any, error) { return reply(c.signOut()) })

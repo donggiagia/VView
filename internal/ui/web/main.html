@@ -62,6 +62,7 @@
   </div>
   <nav>
     <button type="button" id="hide" class="link" title="Chỉ còn biểu tượng cạnh đồng hồ. VView vẫn nhận kết nối">Thu xuống khay</button>
+    <button type="button" id="secure" class="link" title="Cho người điều khiển thấy cả màn hình đăng nhập, màn hình khóa và UAC">Màn hình khóa</button>
     <button type="button" id="settings" class="link">Máy chủ</button>
     <button type="button" id="about" class="link">Giới thiệu</button>
   </nav>
@@ -122,6 +123,21 @@
       <button type="button" id="other" class="left" hidden>Dùng cách khác</button>
       <button type="button" id="signout" class="left" hidden>Đăng xuất</button>
       <button type="button" value="cancel">Đóng</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dsecure" aria-labelledby="dsecure-h">
+  <form method="dialog">
+    <h2 id="dsecure-h">Màn hình đăng nhập, khóa máy và UAC</h2>
+    <p>Cài thêm dịch vụ VView thì người điều khiển máy này dùng được cả màn hình đăng nhập, màn hình khóa, hộp thoại xin quyền quản trị (UAC) và phím Ctrl + Alt + Del.</p>
+    <p>Khi đó, ai có ID và mật khẩu của máy này cũng bấm được Có trong hộp thoại UAC. Hãy đặt mật khẩu khó đoán.</p>
+    <p id="svc" class="status" role="status"><i></i><span></span></p>
+    <p class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" id="svcoff" class="left">Gỡ dịch vụ</button>
+      <button type="button" value="cancel">Đóng</button>
+      <button type="submit" id="svcon" class="primary">Cài dịch vụ</button>
     </div>
   </form>
 </dialog>

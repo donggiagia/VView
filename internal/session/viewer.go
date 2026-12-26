@@ -221,7 +221,7 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 			if v.clip != nil {
 				v.clip.Remote(c.S)
 			}
-		case CMons, CCursor, CBlocked, CRefused, CCaps, CAudio, CRestart:
+		case CMons, CCursor, CBlocked, CRefused, CCaps, CAudio, CRestart, CSAS:
 			// Anything else could pass for a message of our own program.
 			if len(c.Mons) > 64 || len(c.S) > 1000 {
 				return

@@ -3,10 +3,13 @@ package screen
 import (
 	"fmt"
 	"image"
+	"runtime"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"vview/internal/desktop"
 )
 
 var (
@@ -69,11 +72,24 @@ type gdi struct {
 	bits          []uint32
 	out           *image.RGBA
 	cursors       map[windows.Handle]string
+	follow        *desktop.Follower // nil: stay on our own desktop
 }
 
 // NewGDI captures the real desktop.
-func NewGDI() (Source, error) {
-	g := &gdi{cursors: map[windows.Handle]string{}}
+func NewGDI() (Source, error) { return newGDI(nil) }
+
+// NewFollowing is NewGDI for a service: it also shows sign-in, the lock screen
+// and UAC. The calling goroutine keeps its thread until it ends, and the
+// thread ends with it.
+func NewFollowing() (Source, error) {
+	runtime.LockOSThread()
+	f := &desktop.Follower{}
+	f.Sync() // if this fails now, Grab tries again
+	return newGDI(f)
+}
+
+func newGDI(f *desktop.Follower) (Source, error) {
+	g := &gdi{cursors: map[windows.Handle]string{}, follow: f}
 	for id, css := range map[uintptr]string{
 		32512: "default", 32513: "text", 32514: "wait", 32515: "crosshair",
 		32642: "nwse-resize", 32643: "nesw-resize", 32644: "ew-resize", 32645: "ns-resize",
@@ -193,10 +209,20 @@ func desktopReadable() bool {
 }
 
 func (g *gdi) Grab() (*image.RGBA, error) {
+	if g.follow != nil {
+		moved, err := g.follow.Sync()
+		if err != nil {
+			return nil, ErrBlocked
+		}
+		if moved { // handles belong to the desktop they were made on
+			g.free()
+			g.checked = time.Time{}
+		}
+	}
 	if time.Since(g.checked) > time.Second {
 		g.refresh()
 	}
-	if !desktopReadable() {
+	if g.follow == nil && !desktopReadable() {
 		return nil, ErrBlocked
 	}
 	dc, _, _ := pGetDC.Call(0)

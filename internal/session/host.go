@@ -38,6 +38,13 @@ type HostOptions struct {
 	OnItem func(Item)
 	// Dir says where received files go; nil means Downloads.
 	Dir func() (string, error)
+	// ScreenOnly leaves out chat, files, sound and the clipboard: the host is
+	// a service, which must not do such things on a stranger's behalf.
+	ScreenOnly bool
+	// Allow, if set, decides which IDs may even try.
+	Allow func(id string) bool
+	// SAS, if set, presses Ctrl+Alt+Del.
+	SAS func() error
 	// OnChange reports the ID now in control, or "" when nobody is.
 	OnChange func(viewerID string)
 }
@@ -49,6 +56,7 @@ type Host struct {
 
 	mu     sync.Mutex
 	active *hostSession
+	secure string // ID that shows what this host cannot
 }
 
 // NewHost creates a Host.
@@ -159,6 +167,9 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		}
 	}()
 
+	if h.opt.Allow != nil && !h.opt.Allow(in.From) {
+		return
+	}
 	// Callers who say nothing must not take up the places of others.
 	soon, cancel := context.WithTimeout(ctx, helloWait)
 	defer cancel()
@@ -226,7 +237,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	if err != nil || json.Unmarshal(b, &offer) != nil {
 		return
 	}
-	s := &hostSession{h: h, from: in.From, email: proto.CleanEmail(in.Email), sel: make(chan int, 4), acks: make(chan uint32, 16)}
+	s := &hostSession{h: h, from: in.From, email: proto.CleanEmail(in.Email), sel: make(chan int, 4), watch: make(chan bool, 4), acks: make(chan uint32, 16)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if s.pc, err = newPeer(ice); err != nil {
 		return
@@ -280,6 +291,37 @@ func (h *Host) Active() string {
 	return h.active.from
 }
 
+func (h *Host) sendCaps(s *hostSession) {
+	h.mu.Lock()
+	c := caps
+	if h.opt.ScreenOnly {
+		c = "screen"
+		if h.opt.Restart != nil {
+			c += " reboot"
+		}
+	}
+	if h.opt.SAS != nil {
+		c += " sas"
+	}
+	if h.secure != "" {
+		c += " " + CapSecure + h.secure
+	}
+	h.mu.Unlock()
+	s.ctl.sendCtl(Ctl{T: CCaps, S: c})
+}
+
+// SetSecure names the ID that shows this machine's sign-in, lock and UAC
+// screens, or "" while there is none.
+func (h *Host) SetSecure(id string) {
+	h.mu.Lock()
+	s, same := h.active, h.secure == id
+	h.secure = id
+	h.mu.Unlock()
+	if s != nil && !same {
+		h.sendCaps(s)
+	}
+}
+
 // Who is the address of the person in control, or "" when it is not known.
 func (h *Host) Who() string {
 	h.mu.Lock()
@@ -297,6 +339,17 @@ func (h *Host) Disconnect() {
 	h.mu.Unlock()
 	if s != nil {
 		s.end(true)
+	}
+}
+
+// Drop ends the current session as if the line had failed, so that the viewer
+// tries to come back.
+func (h *Host) Drop() {
+	h.mu.Lock()
+	s := h.active
+	h.mu.Unlock()
+	if s != nil {
+		s.end(false)
 	}
 }
 
@@ -350,8 +403,10 @@ type hostSession struct {
 	clip *clip.Sync
 	mon  atomic.Pointer[screen.Monitor]
 	sel  chan int
-	acks chan uint32
-	talk *talk
+	// watch turns the pictures off and on
+	watch chan bool
+	acks  chan uint32
+	talk  *talk
 
 	audioMu  sync.Mutex
 	audio    *webrtc.DataChannel
@@ -384,6 +439,10 @@ func (s *hostSession) setup() {
 			})
 		case dc.Label() == "video" && s.video == nil:
 			s.video = p
+		case s.h.opt.ScreenOnly:
+			mu.Unlock()
+			dc.Close()
+			return
 		case dc.Label() == "file" && !hasFile:
 			hasFile = true
 			mu.Unlock()
@@ -443,12 +502,27 @@ func (s *hostSession) control(b []byte) {
 		case s.sel <- c.I:
 		default:
 		}
+	case CWatch:
+		select {
+		case s.watch <- c.I == 1:
+		default:
+		}
+	case CSAS:
+		if s.h.opt.SAS != nil {
+			go func() {
+				if err := s.h.opt.SAS(); err != nil {
+					s.ctl.sendCtl(Ctl{T: CSAS, S: err.Error()})
+				}
+			}()
+		}
 	case CClip:
 		if s.clip != nil {
 			s.clip.Remote(c.S)
 		}
 	case CChat:
-		s.talk.heard(c.S)
+		if !s.h.opt.ScreenOnly {
+			s.talk.heard(c.S)
+		}
 	case CAudio:
 		s.sound(c.I == 1)
 	case CRestart:
@@ -603,7 +677,7 @@ func (s *hostSession) capture(want <-chan int, shots chan<- shot) {
 
 func (s *hostSession) run() {
 	defer s.end(false)
-	s.ctl.sendCtl(Ctl{T: CCaps, S: caps})
+	s.h.sendCaps(s)
 	if s.clip != nil {
 		go s.clip.Run(s.ctx)
 	}
@@ -618,6 +692,7 @@ func (s *hostSession) run() {
 	cursor := ""
 	blocked, asked := false, false
 	sel := keepMonitor
+	paused := false
 	lastChange := time.Now()
 	next := time.Now()
 
@@ -643,7 +718,7 @@ func (s *hostSession) run() {
 
 	for {
 		var timer <-chan time.Time
-		if !asked && len(flight) < maxInFlight {
+		if !paused && !asked && len(flight) < maxInFlight {
 			timer = time.After(time.Until(next))
 		}
 		var sh shot
@@ -656,6 +731,15 @@ func (s *hostSession) run() {
 		case sel = <-s.sel:
 			s.keys.ReleaseAll()
 			continue
+		case on := <-s.watch:
+			s.keys.ReleaseAll()
+			paused = !on
+			// Start over: the viewer has been looking at something else.
+			enc.Reset()
+			clear(flight)
+			curMon, cursor, blocked = -1, "", false
+			next = time.Now()
+			continue
 		case <-timer:
 			ask()
 			continue
@@ -664,6 +748,9 @@ func (s *hostSession) run() {
 				return
 			}
 			sh, asked = got, false
+			if paused {
+				continue
+			}
 		}
 
 		if sh.err != nil {
