@@ -12,6 +12,7 @@
 //	e2e desk  NAME list              list the windows there
 //	e2e desk  NAME minimize TITLE    minimize one
 //	e2e desk  NAME close TITLE       press its X
+//	e2e desk  NAME yes|no            answer a message box
 package main
 
 import (

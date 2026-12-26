@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.0, chỉ chạy trên Windows 10/11 64-bit.
+Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.1, chỉ chạy trên Windows 10/11 64-bit.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -21,6 +21,12 @@ Máy đã kết nối được lưu lại cùng mật khẩu (mã hóa trên má
 Đổi ngôn ngữ ở góc dưới cửa sổ chính, có hiệu lực ngay: Việt, Anh, Trung, Nhật, Hàn, Nga, Pháp, Đức.
 
 Bản tự biên dịch chưa có sẵn địa chỉ này: bấm **Máy chủ** và nhập `vview.donggiagia.com`, hoặc xem phần **Tự biên dịch**.
+
+## Cập nhật lên bản mới
+
+Chép `vview.exe` mới vào một thư mục khác với bản cũ rồi mở lên. Nếu bản cũ đang chạy, app hỏi có chuyển sang bản mới không. Bấm **Có** thì bản cũ được tắt, ID, mật khẩu và các máy đã lưu vẫn giữ nguyên. Sau đó xóa tệp cũ để khỏi mở nhầm. Số phiên bản hiện trên tiêu đề cửa sổ chính.
+
+Việc này có từ bản 0.3.1. Các bản trước đó, nếu mở khi bản cũ còn chạy, chỉ hiện lại cửa sổ của bản cũ.
 
 ## Trong cửa sổ điều khiển
 
@@ -147,4 +153,4 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.0` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.1` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.

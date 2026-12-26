@@ -54,6 +54,13 @@ func desk(name, what string, args []string) {
 		case what == "close" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF060, 0)
 			fmt.Println("closed", title)
+		case what == "yes" || what == "no": // answer a message box
+			c := make([]uint16, 20)
+			user.NewProc("GetClassNameW").Call(w, uintptr(unsafe.Pointer(&c[0])), 20)
+			if windows.UTF16ToString(c) == "#32770" {
+				post.Call(w, 0x111, map[string]uintptr{"yes": 6, "no": 7}[what], 0)
+				fmt.Println("answered", what)
+			}
 		case what == "minimize" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF020, 0)
 			fmt.Println("minimized", title)

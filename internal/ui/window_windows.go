@@ -248,6 +248,15 @@ func (w *Window) Raise() {
 	}
 }
 
+// Ask puts a question, already translated, and reports whether the answer was yes.
+func Ask(text string) bool {
+	t, _ := windows.UTF16PtrFromString(text)
+	c, _ := windows.UTF16PtrFromString("VView")
+	const yes = 6
+	r, _ := windows.MessageBox(0, t, c, windows.MB_YESNO|windows.MB_ICONQUESTION|windows.MB_SETFOREGROUND)
+	return r == yes
+}
+
 // Alert shows a plain message box.
 func Alert(text string) {
 	t, _ := windows.UTF16PtrFromString(i18n.T(text))

@@ -164,7 +164,7 @@ func restart(force bool) error {
 
 func (c *core) tray() {
 	systray.SetIcon(ui.Icon)
-	systray.SetTooltip("VView")
+	systray.SetTooltip("VView " + about.Version)
 	systray.SetOnTapped(func() { c.openMain("") })
 	c.mu.Lock()
 	item := func(key string) *systray.MenuItem {
@@ -276,7 +276,7 @@ func (c *core) openMain(dialog string) {
 		c.win.tell("show")
 		return
 	}
-	k, err := spawn("window", windowInit{Dir: c.opt.Dir, Lang: i18n.Current(), Window: ui.WindowOptions{Title: "VView", URL: c.local.URL("main.html"),
+	k, err := spawn("window", windowInit{Dir: c.opt.Dir, Lang: i18n.Current(), Window: ui.WindowOptions{Title: "VView " + about.Version, URL: c.local.URL("main.html"),
 		W: 860, H: 480, Fixed: true, ToTray: true}})
 	if err != nil {
 		log.Printf("window: %v", err)

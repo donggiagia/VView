@@ -32,13 +32,14 @@ Cập nhật lần cuối: 2026-12-27
   - rà soát bảo mật đường kết nối và sửa các điểm yếu, ghi trong [docs/BAO-MAT.md](docs/BAO-MAT.md);
   - đăng nhập bằng Google, Microsoft hoặc mã gửi qua email để điều khiển: mã nguồn xong, **chưa bật** trên máy chủ thật;
   - dịch vụ Windows tùy chọn để điều khiển màn hình đăng nhập, màn hình khóa, UAC và gửi Ctrl+Alt+Del.
+- **Bản 0.3.1:** mở bản mới khi bản cũ đang chạy thì app hỏi rồi tự thay bản cũ, giữ nguyên ID và mật khẩu. Trước đây chỉ hiện lại cửa sổ bản cũ nên hai máy thật vẫn chạy 0.1.0. Đã thử thay từ 0.1.0 và 0.3.0. Tiêu đề cửa sổ chính hiện số phiên bản.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
 - **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
 
 ## Đang kẹt
 
 - **Đăng nhập Google, Microsoft, email:** cần chủ dự án tạo OAuth client của Google, đăng ký ứng dụng Microsoft, quyết định gói Workers Paid để gửi email, và đồng ý đưa máy chủ mới lên. Cách làm ghi trong README.
-- **Thử hộp thoại UAC thật:** máy phát triển đang tắt UAC, cần một máy đang bật UAC.
+- **Thử hộp thoại UAC thật:** máy phát triển đã bật lại UAC, chờ thử.
 
 ## Chưa thử được
 
@@ -56,6 +57,6 @@ Cập nhật lần cuối: 2026-12-27
 
 1. Cài dịch vụ lên một máy đang bật UAC, thử hộp thoại UAC và khởi động lại từ xa.
 2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
-3. Thử bản 0.3.0 trên hai máy thật.
+3. Thử bản 0.3.1 trên hai máy thật.
 4. Rút ngắn thêm thời gian kết nối: khoảng 2 giây đang mất vì TURN từ chối lần lượt từng địa chỉ mạng nội bộ.
 5. Chưa làm: bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).

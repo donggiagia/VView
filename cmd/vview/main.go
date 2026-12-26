@@ -167,8 +167,15 @@ func self(args ...string) (*exec.Cmd, error) {
 
 func supervisor(dir string, hidden bool, adopt int) {
 	ev := showEvent(dir)
-	if !claim("supervisor", dir) {
+	mine, asked := claim("supervisor", dir), false
+	if !mine && adopt == 0 && !hidden {
+		mine, asked = replaceOlder(dir)
+	}
+	if !mine {
 		if adopt == 0 && !hidden {
+			if ev == 0 && !asked {
+				ui.Alert("VView đang chạy với quyền quản trị. Mở cửa sổ của nó từ biểu tượng VView ở khay hệ thống")
+			}
 			// Already running: ask it for its window.
 			allow := windows.NewLazySystemDLL("user32.dll").NewProc("AllowSetForegroundWindow")
 			allow.Call(^uintptr(0))
