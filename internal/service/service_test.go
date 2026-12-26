@@ -265,6 +265,19 @@ func TestClosedFolder(t *testing.T) {
 		if s := sd.String(); !strings.HasPrefix(s, "D:P") || strings.Count(s, "(") != 2 || !strings.Contains(s, ";;;SY)") || !strings.Contains(s, ";;;BA)") {
 			t.Errorf("%s: %s", made, s)
 		}
+		// Open it again: without administrator rights we are shut out too, but
+		// the maker of a folder may always change its rights.
+		open, err := windows.SecurityDescriptorFromString("D:(A;OICI;FA;;;WD)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		acl, _, err := open.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+			t.Fatal(made, err)
+		}
 		if err := os.Remove(dir); err != nil {
 			t.Fatal(made, err)
 		}
