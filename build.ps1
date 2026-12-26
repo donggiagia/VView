@@ -1,6 +1,6 @@
 # Tests VView and builds it into dist\.
 #   .\build.ps1                          no server address built in
-#   .\build.ps1 -Server vview.example.workers.dev   new installations use it
+#   .\build.ps1 -Server vview.example.com   new installations use it
 param([string]$Server = "", [switch]$SkipTests)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot

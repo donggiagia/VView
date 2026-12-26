@@ -215,19 +215,19 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		}
 	}
 	if err != nil {
-		s.pc.Close()
+		discard(s.pc)
 		return
 	}
 	select {
 	case <-s.ready:
 	case <-ctx.Done():
-		s.pc.Close()
+		discard(s.pc)
 		return
 	}
 	h.mu.Lock()
 	if h.active != nil { // someone else got in meanwhile
 		h.mu.Unlock()
-		s.pc.Close()
+		discard(s.pc)
 		return
 	}
 	h.active = s
@@ -371,7 +371,7 @@ func (s *hostSession) end(tell bool) {
 			s.ctl.sendCtl(Ctl{T: CBye})
 			time.Sleep(300 * time.Millisecond)
 		}
-		s.pc.Close()
+		discard(s.pc)
 		s.h.mu.Lock()
 		was := s.h.active == s
 		if was {

@@ -10,12 +10,14 @@ import (
 	"image/color"
 	"net"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pion/stun/v4"
+	"github.com/pion/webrtc/v4"
 
 	"vview/internal/input"
 	"vview/internal/proto"
@@ -79,16 +81,22 @@ func key() ed25519.PrivateKey { _, k, _ := ed25519.GenerateKey(nil); return k }
 
 func newRig(t *testing.T) *rig { return newRigWith(t, server.Options{}) }
 
+// newRigWith shares a fake screen through its own server, or through the one at
+// VVIEW_TEST_SERVER. A few tests at a time there: a server limits new IDs.
 func newRigWith(t *testing.T, o server.Options) *rig {
-	o.Quiet, o.ConnectsPerMinute = true, 1000
-	srv, err := server.New(o)
-	if err != nil {
-		t.Fatal(err)
+	url := os.Getenv("VVIEW_TEST_SERVER")
+	if url == "" {
+		o.Quiet, o.ConnectsPerMinute = true, 1000
+		srv, err := server.New(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hs := httptest.NewServer(srv.Handler())
+		t.Cleanup(func() { srv.Close(); hs.Close() })
+		url = strings.Replace(hs.URL, "http", "ws", 1)
 	}
-	hs := httptest.NewServer(srv.Handler())
-	r := &rig{t: t, url: hs.URL, sink: &sink{}, clip: &board{},
+	r := &rig{t: t, url: url, sink: &sink{}, clip: &board{},
 		screen: screen.NewFake(screen.Monitor{W: 640, H: 480, Primary: true}, screen.Monitor{X: 640, W: 320, H: 200})}
-	r.url = strings.Replace(hs.URL, "http", "ws", 1)
 	r.host = NewHost(HostOptions{Password: func() string { return pass }, Input: r.sink, Clip: r.clip,
 		NewScreen: func() (screen.Source, error) { return r.screen, nil }})
 	c, err := relay.Dial(context.Background(), r.url, key(), proto.RoleHost)
@@ -99,7 +107,7 @@ func newRigWith(t *testing.T, o server.Options) *rig {
 	r.id = c.ID
 	ctx, cancel := context.WithCancel(context.Background())
 	go r.host.Serve(ctx, c)
-	t.Cleanup(func() { r.host.Disconnect(); cancel(); c.Close(); srv.Close(); hs.Close() })
+	t.Cleanup(func() { r.host.Disconnect(); cancel(); c.Close() })
 	return r
 }
 
@@ -375,5 +383,49 @@ func TestDescribeDoesNotWaitForDeadAdapters(t *testing.T) {
 	}
 	if d := time.Since(begin); d > 2*time.Second {
 		t.Fatalf("took %v", d)
+	}
+}
+
+// Closing a connection can take 20 seconds: Windows gives up that slowly on a
+// relay address that leads nowhere. Nobody must have to wait for that.
+func TestEndDoesNotWaitForSlowClose(t *testing.T) {
+	var closing sync.WaitGroup
+	real := closePeer
+	closePeer = func(pc *webrtc.PeerConnection) {
+		closing.Add(1)
+		defer closing.Done()
+		time.Sleep(3 * time.Second)
+		real(pc)
+	}
+	defer func() { closing.Wait(); closePeer = real }()
+
+	r := newRig(t)
+	k := key()
+	v, err := r.connect(k, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	begin := time.Now()
+	v.Close()
+	wait(t, "session gone", func() bool { return r.host.Active() == "" })
+	if d := time.Since(begin); d > 2*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	if _, err := r.connect(key(), pass); err != nil {
+		t.Fatalf("the next viewer: %v", err)
+	}
+}
+
+func TestLoopbackOnlyOfferedWithoutNetwork(t *testing.T) {
+	const sdp = "v=0\r\n" +
+		"a=candidate:1 1 udp 9 127.0.0.1 5000 typ host\r\n" +
+		"a=candidate:2 1 udp 9 ::1 5001 typ host\r\n"
+	const lan = "a=candidate:3 1 udp 9 192.168.1.5 5002 typ host\r\n"
+	const relay = "a=candidate:4 1 udp 9 127.0.0.1 5003 typ relay raddr 0.0.0.0 rport 0\r\n"
+	if got := dropLoopback(sdp + relay); got != sdp+relay {
+		t.Fatalf("nothing else to reach it by: %q", got)
+	}
+	if got := dropLoopback(sdp + lan + relay); got != "v=0\r\n"+lan+relay {
+		t.Fatalf("got %q", got)
 	}
 }

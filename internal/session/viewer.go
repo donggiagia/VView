@@ -154,7 +154,7 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 	}
 	defer func() {
 		if err != nil {
-			v.pc.Close()
+			discard(v.pc)
 		}
 	}()
 	ready := make(chan struct{}, 2)
@@ -253,7 +253,7 @@ func (v *Viewer) finish(err error) {
 	v.once.Do(func() {
 		v.err = err
 		close(v.done)
-		v.pc.Close()
+		discard(v.pc)
 		v.c.Close()
 	})
 }

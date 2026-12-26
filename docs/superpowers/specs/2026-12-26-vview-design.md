@@ -191,7 +191,7 @@ Mỗi giai đoạn kết thúc bằng một bản chạy được.
 4. **Âm thanh.**
 5. **Linux X11**, đích chính là Xubuntu 24.04, cả hai vai trò điều khiển và bị điều khiển.
 
-Đưa máy chủ trung gian lên Cloudflare là bước riêng sau giai đoạn 1, phải hỏi chủ dự án trước.
+Đưa máy chủ trung gian lên Cloudflare là bước riêng sau giai đoạn 1, phải hỏi chủ dự án trước. Đã làm ngày 2026-12-26, địa chỉ `vview.donggiagia.com`.
 
 ## 10. Tiêu chí hoàn thành
 - Hai máy ở hai mạng khác nhau kết nối được bằng ID và mật khẩu, không mở cổng modem.

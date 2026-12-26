@@ -12,6 +12,12 @@ Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. �
 | `vview-server.exe` | Máy chủ trung gian để thử trong mạng nội bộ, giúp hai máy tìm thấy nhau |
 | `SHA256SUMS.txt` | Mã kiểm tra để biết tệp có bị sửa hay không |
 
+## Dùng qua Internet
+
+Mở `vview.exe` trên hai máy. App tự dùng máy chủ `vview.donggiagia.com` và hiện ID sau vài giây. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
+
+Bản tự biên dịch chưa có sẵn địa chỉ này: bấm **Máy chủ** và nhập `vview.donggiagia.com`, hoặc xem phần **Tự biên dịch**.
+
 ## Chạy thử trong mạng nội bộ
 
 1. Chọn một máy làm máy chủ, xem địa chỉ IP của nó bằng `ipconfig` (ví dụ `192.168.1.10`), rồi chạy lệnh sau với IP đó:
@@ -56,8 +62,10 @@ Nếu báo `access violation in the runtime`, thư viện Visual C++ trên máy 
    TURN_KEY_API_TOKEN=secret ở bước 2
    ```
 
-4. Đưa lên: `npx cf deploy --secrets-file .env.secrets`. Lệnh in ra địa chỉ dạng `vview.<tên>.workers.dev`.
-5. Trong app, bấm **Máy chủ** và nhập địa chỉ đó. Không cần gõ `https://`.
+4. Mở `cloudflare.config.ts`, đổi `domains` thành địa chỉ của bạn. Tên miền phải nằm trong tài khoản Cloudflare đó.
+5. Tài khoản chưa dùng Workers lần nào thì mở mục **Workers & Pages** trên trang Cloudflare một lần để có tên `workers.dev`. Cloudflare bắt buộc có tên này dù máy chủ không dùng tới.
+6. Đưa lên: `npx cf deploy --secrets-file .env.secrets`. Những lần cập nhật sau chỉ cần lệnh này.
+7. Trong app, bấm **Máy chủ** và nhập địa chỉ đó. Không cần gõ `https://`.
 
 Hạn mức miễn phí theo tài liệu Cloudflare tháng 12/2026: 100.000 yêu cầu mỗi ngày và 1.000 GB chuyển tiếp mỗi tháng, sau đó 0,05 USD/GB.
 
@@ -98,4 +106,4 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.<tên>.workers.dev` để đặt sẵn địa chỉ máy chủ trong bản phát hành. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.

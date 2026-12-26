@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -154,6 +156,13 @@ func newPeer(servers []proto.ICE) (*webrtc.PeerConnection, error) {
 	return webrtc.NewAPI(webrtc.WithSettingEngine(se)).NewPeerConnection(cfg)
 }
 
+// closePeer is replaced in a test.
+var closePeer = func(pc *webrtc.PeerConnection) { pc.Close() }
+
+// discard closes a connection without waiting, which can take 20 seconds when
+// a relay address leads nowhere, as IPv6 does on many networks.
+func discard(pc *webrtc.PeerConnection) { go closePeer(pc) }
+
 const (
 	gatherLimit  = 4 * time.Second        // a dead STUN server must not block us
 	gatherSettle = 250 * time.Millisecond // for further addresses once one is good enough
@@ -193,7 +202,31 @@ func describe(pc *webrtc.PeerConnection, d webrtc.SessionDescription) ([]byte, e
 		case <-time.After(gatherSettle):
 		}
 	}
-	return json.Marshal(pc.LocalDescription())
+	out := *pc.LocalDescription()
+	out.SDP = dropLoopback(out.SDP)
+	return json.Marshal(out)
 }
 
 func logf(f string, a ...any) { log.Printf(f, a...) }
+
+// dropLoopback leaves out this machine's loopback addresses when it has others.
+// They mean nothing to another machine, and a relay takes a round trip to
+// refuse each one, over and over, while better addresses wait their turn.
+func dropLoopback(sdp string) string {
+	var kept strings.Builder
+	others := false
+	for line := range strings.Lines(sdp) {
+		// a=candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type>
+		if f := strings.Fields(line); len(f) > 7 && strings.HasPrefix(f[0], "a=candidate:") && f[7] == "host" {
+			if ip := net.ParseIP(f[4]); ip != nil && ip.IsLoopback() {
+				continue
+			}
+			others = true
+		}
+		kept.WriteString(line)
+	}
+	if !others {
+		return sdp
+	}
+	return kept.String()
+}
