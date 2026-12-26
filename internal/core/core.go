@@ -136,8 +136,24 @@ func (c *core) tray() {
 		case <-ab.ClickedCh:
 			c.openMain("about")
 		case <-quit.ClickedCh:
-			c.quit()
+			c.askQuit()
 		}
+	}
+}
+
+// askQuit has the main window ask first: the menu is easy to hit by mistake,
+// and nobody can reach this machine once VView is closed.
+func (c *core) askQuit() {
+	if !ui.HasWebView() {
+		c.quit()
+	}
+	c.mu.Lock()
+	open := c.win.alive()
+	c.mu.Unlock()
+	if open {
+		c.openMain("quit")
+	} else {
+		c.openMain("quit-only") // put the window away again after a no
 	}
 }
 
@@ -309,6 +325,7 @@ func (c *core) api() {
 		c.win.tell("quit") // the tray icon stays, and so does everything else
 		return nil, nil
 	})
+	ui.JSON(c.local, "/api/quit", func(struct{}) (any, error) { go c.quit(); return nil, nil })
 	ui.JSON(c.local, "/api/copy", func(in struct{ Text string }) (any, error) {
 		return nil, clip.System().Set(in.Text)
 	})

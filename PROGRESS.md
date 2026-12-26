@@ -25,6 +25,7 @@ Cập nhật lần cuối: 2026-12-27
   - hộp thoại chọn kiểu hiển thị khi kết nối, toàn màn hình, xem một hoặc tất cả màn hình;
   - thu gọn được thanh công cụ;
   - thu nhỏ cửa sổ chính thì chỉ còn biểu tượng ở khay.
+- **Bản 0.2.1:** hỏi lại, mặc định là Không, khi thoát app và khi ngắt hoặc đóng cửa sổ điều khiển.
 - **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
 
 ## Đang kẹt

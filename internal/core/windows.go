@@ -101,7 +101,8 @@ type viewer struct {
 
 	mu     sync.Mutex
 	live   *session.Viewer
-	reboot bool // the other machine is restarting
+	reboot bool      // the other machine is restarting
+	asked  time.Time // when the page was told to ask about closing
 }
 
 // RunViewer is the process of one remote-control window.
@@ -132,12 +133,28 @@ func RunViewer() error {
 		return err
 	}
 	v.close, v.window = w.Close, w.SetMode
+	w.OnClose(v.askClose)
 	go follow(in, w, func() {}) // a restarting core must not end this session
 	w.Run()
 	if s := v.session(); s != nil {
 		s.Close()
 	}
 	return nil
+}
+
+// askClose has the page ask before a live session is ended. Closing again
+// after a moment without an answer goes through, in case the page is stuck.
+func (v *viewer) askClose() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.live == nil || (!v.asked.IsZero() && time.Since(v.asked) > 3*time.Second) {
+		return false
+	}
+	if v.asked.IsZero() {
+		v.asked = time.Now()
+		go v.tell(session.Ctl{T: "leave"})
+	}
+	return true
 }
 
 func (v *viewer) session() *session.Viewer {
@@ -193,6 +210,10 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 			if c.I == 1 { // chosen in the dialog: offer it first next time
 				os.WriteFile(v.modeFile(), []byte(c.S), 0o600)
 			}
+		case "stay":
+			v.mu.Lock()
+			v.asked = time.Time{}
+			v.mu.Unlock()
 		case "folder":
 			if err := openFolder(); err != nil {
 				v.tell(session.Ctl{T: "note", S: err.Error()})

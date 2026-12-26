@@ -51,6 +51,9 @@ func desk(name, what string, args []string) {
 			var r [4]int32
 			rect.Call(w, uintptr(unsafe.Pointer(&r)))
 			fmt.Printf("%q at %d,%d size %dx%d\n", title, r[0], r[1], r[2]-r[0], r[3]-r[1])
+		case what == "close" && title == strings.Join(args, " "):
+			post.Call(w, 0x112, 0xF060, 0)
+			fmt.Println("closed", title)
 		case what == "minimize" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF020, 0)
 			fmt.Println("minimized", title)

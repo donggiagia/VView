@@ -100,9 +100,11 @@ dialog input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); bo
 .viewer.slim { grid-template-rows: 1fr; }
 .slim .bar { position: fixed; inset: 0 0 auto; z-index: 2; visibility: hidden; }
 .slim .bar.down { visibility: visible; }
-/* Messages still show while the bar is away. */
-.slim .bar:not(.down) .note:not(:empty) { visibility: visible; position: fixed; top: 28px; left: 50%; transform: translateX(-50%);
-  padding: 5px 14px; border-radius: 4px; background: var(--deep); }
+/* Messages float below, so that they neither widen the bar nor vanish with it. */
+.bar .note:not(:empty) { visibility: visible; position: fixed; top: 50px; left: 50%; transform: translateX(-50%); z-index: 1;
+  width: max-content; max-width: 90vw; padding: 5px 14px; border-radius: 4px; background: var(--deep); }
+.slim .bar:not(.down) .note:not(:empty) { top: 28px; }
+.bar #combo { width: 150px; }
 fieldset { border: 0; padding: 0; margin: 4px 0; display: grid; gap: 7px; justify-items: start; }
 legend { padding: 0; margin-bottom: 6px; color: var(--quiet); font-size: 14px; }
 .work { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }

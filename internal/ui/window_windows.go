@@ -149,9 +149,32 @@ var toTray = windows.NewCallback(func(h, m, w, l, _, _ uintptr) uintptr {
 	return r
 })
 
+var onClose func() bool
+
+var askClose = windows.NewCallback(func(h, m, w, l, _, _ uintptr) uintptr {
+	if m == 0x112 && w&0xFFF0 == 0xF060 && onClose() { // WM_SYSCOMMAND, SC_CLOSE: the X or Alt+F4
+		return 0
+	}
+	r, _, _ := pDefSubclassProc.Call(h, m, w, l)
+	return r
+})
+
+// OnClose has f called when the user closes the window. If f returns true the
+// window stays. Call it once, before Run.
+func (w *Window) OnClose(f func() bool) {
+	onClose = f
+	pSetSubclass.Call(uintptr(w.v.Window()), askClose, 2, 0)
+}
+
+// HasWebView reports whether windows can be shown at all.
+func HasWebView() bool {
+	ver, err := webviewloader.GetInstalledVersion()
+	return err == nil && ver != ""
+}
+
 // NewWindow opens a page.
 func NewWindow(o WindowOptions) (*Window, error) {
-	if ver, err := webviewloader.GetInstalledVersion(); err != nil || ver == "" {
+	if !HasWebView() {
 		return nil, ErrNoWebView
 	}
 	d := dpi()

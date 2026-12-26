@@ -36,6 +36,7 @@ ws.onmessage = m => {
     case 'state': return state(c);
     case 'mons': return monitors(c.mons || [], c.i || 0);
     case 'window': mode = c.s; return;
+    case 'leave': return askLeave();
     case 'cursor': canvas.style.cursor = c.s || 'default'; return;
     case 'block': block = !!c.i; note(''); return;
     case 'caps': can = new Set((c.s || '').split(' ')); return offer();
@@ -57,6 +58,7 @@ function state(c) {
   if (c.peer) $('peer').textContent = c.peer;
   live = c.s === 'live';
   held.clear();
+  if (!live && $('dleave').open) $('dleave').close();
   again = live && asked;
   if (live) { player?.port.postMessage('reset'); } else { can.clear(); }
   offer();
@@ -130,7 +132,15 @@ $('slim').onclick = () => { if (!document.body.classList.contains('full')) slim 
 $('pull').onclick = () => { slim = false; layBar(document.body.classList.contains('full')); canvas.focus(); };
 $('stage').addEventListener('pointerdown', () => { if ($('bar').classList.contains('down')) layBar(); });
 $('again').onsubmit = e => { e.preventDefault(); send({ t: 'retry', s: $('pw').hidden ? '' : $('pw').value }); };
-$('close').onclick = $('stop').onclick = () => send({ t: 'close' });
+const leave = () => send({ t: 'close' });
+function askLeave() {
+  if (!live) return leave();
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  $('dleave').showModal();
+}
+$('close').onclick = $('leave').onclick = leave;
+$('stop').onclick = askLeave;
+$('dleave').addEventListener('close', () => { send({ t: 'stay' }); canvas.focus(); });
 $('mon').onchange = e => { pickMon(+e.target.value); canvas.focus(); };
 $('fit').onclick = () => {
   const on = $('stage').classList.toggle('fit');

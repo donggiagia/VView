@@ -58,8 +58,10 @@ for (const k of ['autostart', 'restart']) {
 }
 function alertStatus(t) { $('status').lastElementChild.textContent = t; }
 
+let putAway = false;
 function open(which) {
-  const d = $({ about: 'dabout', server: 'dserver', password: 'dpw' }[which]);
+  putAway = which === 'quit-only';
+  const d = $({ quit: 'dquit', 'quit-only': 'dquit', about: 'dabout', server: 'dserver', password: 'dpw' }[which]);
   if (d.open) return;
   for (const o of document.querySelectorAll('dialog[open]')) o.close();
   const err = d.querySelector('.error');
@@ -68,6 +70,8 @@ function open(which) {
   if (which === 'password') $('newpw').value = '';
   d.showModal();
 }
+$('quit').onclick = () => { putAway = false; api('quit').catch(() => {}); };
+$('dquit').addEventListener('close', () => { if (putAway) api('hide'); putAway = false; });
 $('about').onclick = () => open('about');
 $('settings').onclick = () => open('server');
 $('setpw').onclick = () => open('password');

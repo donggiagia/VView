@@ -46,7 +46,8 @@ async function open(page) {
     await sleep(150);
   };
   const key = async (k, code, vk) => {
-    for (const type of ['rawKeyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk });
+    const text = k === 'Enter' ? '\r' : undefined; // a button is pressed by the character, not the key
+    for (const type of [text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, text: type === 'keyDown' ? text : undefined });
     await sleep(150);
   };
   const shot = async name => {
@@ -122,10 +123,28 @@ async function viewer() {
   await p.click('#force');
   await p.click('#dreboot .primary');
   await p.until('restart confirmed', "document.getElementById('note').textContent.includes('khởi động lại')");
+  check('toolbar stays on one row', await p.js("document.getElementById('bar').clientHeight") < 50);
   await p.key('F1', 'F1', 112); await p.key('F1', 'F1', 112);
   check('F1 closes chat', await p.js("document.getElementById('talk').hidden"));
   check('no page errors', !p.errors.length, p.errors.join('\n'));
+  const asks = "document.getElementById('dleave').open && document.activeElement.textContent==='Không'";
   await p.click('#stop');
+  check('asks before ending, No chosen', await p.js(asks));
+  await p.shot('v4-leave');
+  await p.key('Enter', 'Enter', 13);
+  check('Enter keeps the session', await p.js("!document.getElementById('dleave').open && live"));
+  const { execFileSync } = require('child_process');
+  const title = await p.js("'VView '+document.getElementById('peer').textContent");
+  const press = () => execFileSync(process.env.E2E, ['desk', process.env.DESK, 'close', title]);
+  press();
+  await p.until('the X asks too', asks);
+  await p.key('Escape', 'Escape', 27);
+  await sleep(300);
+  check('Esc keeps the session', await p.js("!document.getElementById('dleave').open && live"));
+  await p.click('#stop');
+  p.click('#leave');
+  await sleep(1500);
+  check('window closed after a yes', !(await fetch(`http://127.0.0.1:${port}/json`).then(r => r.text(), () => '')).includes('viewer.html'));
 }
 
 async function host() {
@@ -148,7 +167,22 @@ async function host() {
   await c.until('session ended', "document.getElementById('with').textContent.includes('kết thúc')");
   await c.until('chat is off', "document.querySelector('textarea').disabled");
   await m.until('red bar gone', "document.getElementById('active').hidden");
+  // The tray menu cannot be pressed on a hidden desktop; this is what it opens.
+  await m.js("open('quit')");
+  await m.shot('h3-quit');
+  check('quit asks, No chosen', await m.js("document.activeElement.textContent==='Không'"));
+  await m.click('#dquit .primary');
+  check('No keeps VView running', await m.js("api('state').then(s=>s.online && !document.getElementById('dquit').open)"));
   await m.click('#hide');
 }
 
-({ viewer, host })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });
+// The question as asked from the tray: a no puts the window away, a yes ends VView.
+async function quit() {
+  const m = await open('main.html');
+  await m.until('loaded', 'typeof st === "object" && !!st.id');
+  await m.js("open('quit-only')");
+  if (process.argv[5] === 'no') await m.key('Enter', 'Enter', 13); else m.click('#quit');
+  await sleep(1500);
+}
+
+({ viewer, host, quit })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });

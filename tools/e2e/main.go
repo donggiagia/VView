@@ -10,6 +10,7 @@
 //	e2e desk  NAME run EXE ARGS      run EXE on a hidden desktop, out of the user's way
 //	e2e desk  NAME list              list the windows there
 //	e2e desk  NAME minimize TITLE    minimize one
+//	e2e desk  NAME close TITLE       press its X
 package main
 
 import (
