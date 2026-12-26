@@ -120,7 +120,7 @@ Khi có người điều khiển, máy bị điều khiển luôn hiện bảng 
 
 ## Giới hạn hiện tại
 
-- Phần màn hình khóa, UAC và màn hình đăng nhập mới qua phép thử tự động, chưa thử trên các màn hình thật.
+- Màn hình khóa và Ctrl+Alt+Del đã thử trên Windows 10 thật. Hộp thoại UAC và màn hình đăng nhập sau khi khởi động lại chưa thử trên máy thật.
 - Máy không cài dịch vụ thì không điều khiển được các màn hình đó, và Windows cũng không cho VView điều khiển cửa sổ đang chạy quyền quản trị.
 - Dịch vụ chỉ phục vụ tài khoản Windows đã cài nó và màn hình thật của máy, không phục vụ phiên Remote Desktop.
 - Chưa có bản Linux.

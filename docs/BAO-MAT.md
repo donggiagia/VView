@@ -61,4 +61,4 @@ Phần này không có sẵn. Người dùng phải bấm cài và đồng ý tr
 - Phép thử tự động cho phần kết nối, khóa khi đoán sai, đăng nhập và dịch vụ.
 - Gửi dữ liệu ngẫu nhiên vào phần đọc lệnh, file và chat: không gây lỗi.
 - `govulncheck` và `npm audit`: không có lỗ hổng đã biết tại thời điểm kiểm tra (12/2026).
-- Dịch vụ: đã thử quy tắc quyết định, kênh nội bộ và tiến trình chụp màn hình. **Chưa** thử trên màn hình khóa, UAC và màn hình đăng nhập thật.
+- Dịch vụ: đã cài trên một máy Windows 10 thật, thử màn hình khóa, Ctrl+Alt+Del, tự chạy lại khi bị tắt ngang, cài đè và gỡ sạch. **Chưa** thử hộp thoại UAC, màn hình đăng nhập sau khi khởi động lại, và trường hợp Windows chưa đặt chính sách cho Ctrl+Alt+Del.

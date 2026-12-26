@@ -32,16 +32,17 @@ Cập nhật lần cuối: 2026-12-27
   - rà soát bảo mật đường kết nối và sửa các điểm yếu, ghi trong [docs/BAO-MAT.md](docs/BAO-MAT.md);
   - đăng nhập bằng Google, Microsoft hoặc mã gửi qua email để điều khiển: mã nguồn xong, **chưa bật** trên máy chủ thật;
   - dịch vụ Windows tùy chọn để điều khiển màn hình đăng nhập, màn hình khóa, UAC và gửi Ctrl+Alt+Del.
+- **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
 - **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
 
 ## Đang kẹt
 
 - **Đăng nhập Google, Microsoft, email:** cần chủ dự án tạo OAuth client của Google, đăng ký ứng dụng Microsoft, quyết định gói Workers Paid để gửi email, và đồng ý đưa máy chủ mới lên. Cách làm ghi trong README.
-- **Dịch vụ Windows:** cần đồng ý cài lên một máy để thử với màn hình khóa và UAC thật.
+- **Thử hộp thoại UAC thật:** máy phát triển đang tắt UAC, cần một máy đang bật UAC.
 
 ## Chưa thử được
 
-- Dịch vụ Windows trên máy thật: cài, gỡ, màn hình khóa, UAC, màn hình đăng nhập sau khi khởi động lại, Ctrl+Alt+Del. Mới thử quy tắc quyết định, kênh nội bộ, tiến trình chụp màn hình và phiên hai nguồn hình.
+- Dịch vụ Windows với hộp thoại UAC, với màn hình đăng nhập sau khi khởi động lại, và trên máy chưa có chính sách cho Ctrl+Alt+Del (`SoftwareSASGeneration`).
 - Đăng nhập bằng tài khoản Google và Microsoft thật, và email gửi thật. Mới thử với nhà cung cấp giả và máy chủ tại chỗ.
 - Bản dịch 7 ngôn ngữ chưa có người bản ngữ đọc lại.
 - Bản 0.2.0 trở lên giữa hai máy thật. Các phép thử đều có hai đầu trên cùng một máy.
@@ -53,7 +54,7 @@ Cập nhật lần cuối: 2026-12-27
 
 ## Bước tiếp theo
 
-1. Cài dịch vụ lên một máy và thử với màn hình khóa, UAC, khởi động lại.
+1. Cài dịch vụ lên một máy đang bật UAC, thử hộp thoại UAC và khởi động lại từ xa.
 2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
 3. Thử bản 0.3.0 trên hai máy thật.
 4. Rút ngắn thêm thời gian kết nối: khoảng 2 giây đang mất vì TURN từ chối lần lượt từng địa chỉ mạng nội bộ.

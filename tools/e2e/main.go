@@ -7,6 +7,7 @@
 //	e2e probe SERVER DIR SECONDS     control the VView using DIR and measure pictures
 //	e2e pull  SERVER ID PASSWORD SECONDS  the same for any machine
 //	e2e talk  SERVER DIR FILES       control the VView using DIR, chat and swap files
+//	e2e secure SERVER DIR SHOTS [lock]  go to the Ctrl+Alt+Del and lock screens of the VView using DIR
 //	e2e desk  NAME run EXE ARGS      run EXE on a hidden desktop, out of the user's way
 //	e2e desk  NAME list              list the windows there
 //	e2e desk  NAME minimize TITLE    minimize one
@@ -192,6 +193,8 @@ func main() {
 		check(v.SendFile(ctx, "báo cáo.txt", 11, strings.NewReader("hello world")))
 		<-v.Done()
 		fmt.Println("ended:", v.Err())
+	case "secure":
+		secure(a[1], a[2], a[3], len(a) > 4 && a[4] == "lock")
 	case "desk":
 		desk(a[1], a[2], a[3:])
 	case "probe", "pull":
