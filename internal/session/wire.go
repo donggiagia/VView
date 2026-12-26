@@ -43,7 +43,15 @@ const (
 	CRefused = "refuse" // host → viewer: input blocked by Windows
 	CClip    = "clip"   // both ways: S
 	CBye     = "bye"    // both ways: ended on purpose
+	CCaps    = "caps"   // host → viewer: S lists what this version can do
+	CChat    = "chat"   // both ways: S
+	CAudio   = "audio"  // viewer → host: I=1 send sound; host → viewer: it stopped, S says why
+	CRestart = "reboot" // viewer → host: I=1 closes programs by force; host → viewer: S is what went wrong, if anything
 )
+
+// caps is what this version offers. Older versions send nothing, and close
+// the channels they do not know.
+const caps = "chat file audio reboot"
 
 // Errors a viewer can meet.
 var (

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
@@ -16,6 +17,19 @@ var (
 	pSetDpiCtx           = user32.NewProc("SetProcessDpiAwarenessContext")
 	pGetDpiForSystem     = user32.NewProc("GetDpiForSystem")
 	pGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
+	pGetWindowLong       = user32.NewProc("GetWindowLongPtrW")
+	pSetWindowLong       = user32.NewProc("SetWindowLongPtrW")
+	pGetPlacement        = user32.NewProc("GetWindowPlacement")
+	pSetPlacement        = user32.NewProc("SetWindowPlacement")
+	pMonitorFromWindow   = user32.NewProc("MonitorFromWindow")
+	pGetMonitorInfo      = user32.NewProc("GetMonitorInfoW")
+	pSetHook             = user32.NewProc("SetWindowsHookExW")
+	pUnhook              = user32.NewProc("UnhookWindowsHookEx")
+	pCallNextHook        = user32.NewProc("CallNextHookEx")
+
+	comctl32         = windows.NewLazySystemDLL("comctl32.dll")
+	pSetSubclass     = comctl32.NewProc("SetWindowSubclass")
+	pDefSubclassProc = comctl32.NewProc("DefSubclassProc")
 )
 
 // ErrNoWebView means Microsoft's WebView2 component is missing.
@@ -37,31 +51,142 @@ func dpi() int {
 	return max(int(d), 96)
 }
 
+// Ways for a window to fill the screen.
+const (
+	ModeNormal = "normal"
+	ModeMax    = "max"
+	ModeFull   = "full" // covers the whole monitor, taskbar included
+)
+
+type monitorInfo struct {
+	size          uint32
+	monitor, work rect
+	flags         uint32
+}
+
+// SetMode changes how the window fills the monitor it is on, from any
+// goroutine.
+func (w *Window) SetMode(mode string) {
+	w.v.Dispatch(func() {
+		h := uintptr(w.v.Window())
+		const style, framed = ^uintptr(15), 0x00CF0000 // GWL_STYLE, WS_OVERLAPPEDWINDOW
+		cur, _, _ := pGetWindowLong.Call(h, style)
+		if mode == ModeFull {
+			if cur&framed == 0 {
+				return
+			}
+			w.place = [11]uint32{44} // WINDOWPLACEMENT with its size filled in
+			pGetPlacement.Call(h, uintptr(unsafe.Pointer(&w.place)))
+			mon, _, _ := pMonitorFromWindow.Call(h, 2) // nearest
+			mi := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+			pGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
+			pSetWindowLong.Call(h, style, cur&^framed)
+			r := mi.monitor
+			pSetWindowPos.Call(h, 0, uintptr(r.L), uintptr(r.T), uintptr(r.R-r.L), uintptr(r.B-r.T), 0x220) // NOOWNERZORDER|FRAMECHANGED
+			return
+		}
+		if cur&framed == 0 {
+			pSetWindowLong.Call(h, style, cur|framed)
+			pSetPlacement.Call(h, uintptr(unsafe.Pointer(&w.place)))
+			pSetWindowPos.Call(h, 0, 0, 0, 0, 0, 0x227) // the same, NOSIZE|NOMOVE|NOZORDER
+		}
+		pShowWindow.Call(h, map[bool]uintptr{true: 3, false: 9}[mode == ModeMax]) // SW_MAXIMIZE, SW_RESTORE
+	})
+}
+
 // Window is one WebView2 window. It must be created and run on the main
 // thread.
-type Window struct{ v webview2.WebView }
+type Window struct {
+	v     webview2.WebView
+	place [11]uint32 // where it was before it covered the screen
+}
 
-// NewWindow opens a page. Sizes are in CSS pixels. A fixed window cannot be
-// resized.
-func NewWindow(title, url, dataDir string, w, h int, fixed bool) (*Window, error) {
+// WindowOptions describes a window. Sizes are in CSS pixels.
+type WindowOptions struct {
+	Title, URL, DataDir string
+	W, H                int
+	Fixed               bool // cannot be resized
+	ToTray              bool // minimizing closes it; the tray icon remains
+	Corner              bool // sits at the lower right, above the banner
+	Quiet               bool // appears without taking the keyboard
+}
+
+// creating holds the options while the library makes a window, which leaves
+// no say in where it appears or whether it takes the keyboard.
+var creating struct {
+	quiet bool
+	x, y  int32
+	move  bool
+}
+
+type createStruct struct {
+	params, inst, menu, parent uintptr
+	cy, cx, y, x               int32
+}
+
+var onCreate = windows.NewCallback(func(code, w, l uintptr) uintptr {
+	switch code {
+	case 3: // HCBT_CREATEWND
+		cs := **(***createStruct)(unsafe.Pointer(&l))
+		if creating.move && cs.parent == 0 && cs.cx > 200 {
+			cs.x, cs.y = creating.x, creating.y
+		}
+	case 5: // HCBT_ACTIVATE
+		if creating.quiet {
+			return 1
+		}
+	}
+	r, _, _ := pCallNextHook.Call(0, code, w, l)
+	return r
+})
+
+var toTray = windows.NewCallback(func(h, m, w, l, _, _ uintptr) uintptr {
+	if m == 0x112 && w&0xFFF0 == 0xF020 { // WM_SYSCOMMAND, SC_MINIMIZE
+		pPostMessage.Call(h, wmClose, 0, 0)
+		return 0
+	}
+	r, _, _ := pDefSubclassProc.Call(h, m, w, l)
+	return r
+})
+
+// NewWindow opens a page.
+func NewWindow(o WindowOptions) (*Window, error) {
 	if ver, err := webviewloader.GetInstalledVersion(); err != nil || ver == "" {
 		return nil, ErrNoWebView
 	}
 	d := dpi()
 	metric := func(i uintptr) int { n, _, _ := pGetSystemMetrics.Call(i); return int(n) }
-	pw, ph := min(w*d/96, metric(0)-40), min(h*d/96, metric(1)-80)
-	v := webview2.NewWithOptions(webview2.WebViewOptions{DataPath: dataDir, AutoFocus: true,
-		WindowOptions: webview2.WindowOptions{Title: title, Width: uint(pw), Height: uint(ph), IconId: 1, Center: true}})
+	pw, ph := min(o.W*d/96, metric(0)-40), min(o.H*d/96, metric(1)-80)
+	if o.Corner {
+		var work rect
+		pSystemParameters.Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
+		ph = min(ph, int(work.B-work.T)-80*d/96)
+		creating.x, creating.y = work.R-int32(pw+12*d/96), work.B-int32(ph+66*d/96)
+	}
+	creating.move, creating.quiet = o.Corner, o.Quiet
+	if o.Corner || o.Quiet {
+		hook, _, _ := pSetHook.Call(5, onCreate, 0, uintptr(windows.GetCurrentThreadId())) // WH_CBT
+		defer pUnhook.Call(hook)
+	}
+	v := webview2.NewWithOptions(webview2.WebViewOptions{DataPath: o.DataDir, AutoFocus: true,
+		WindowOptions: webview2.WindowOptions{Title: o.Title, Width: uint(pw), Height: uint(ph), IconId: 1, Center: !o.Corner}})
 	if v == nil {
 		return nil, ErrNoWebView
 	}
-	if fixed {
+	w := &Window{v: v}
+	if o.Fixed {
 		v.SetSize(pw, ph, webview2.HintFixed)
 	} else {
-		v.SetSize(480*d/96, 320*d/96, webview2.HintMin)
+		v.SetSize(min(o.W, 480)*d/96, 320*d/96, webview2.HintMin)
 	}
-	v.Navigate(url)
-	return &Window{v}, nil
+	if o.ToTray {
+		pSetSubclass.Call(uintptr(v.Window()), toTray, 1, 0)
+	}
+	if o.Quiet {
+		w.Raise()
+	}
+	v.Navigate(o.URL)
+	return w, nil
 }
 
 // Run shows the window until it is closed.
@@ -77,6 +202,18 @@ func (w *Window) Show() {
 		pShowWindow.Call(h, 9) // SW_RESTORE
 	}
 	pSetForegroundWindow.Call(h)
+}
+
+// Raise puts the window above the others without taking the keyboard, which
+// may be in use by someone typing from the other machine.
+func (w *Window) Raise() {
+	h := uintptr(w.v.Window())
+	if r, _, _ := pIsIconic.Call(h); r != 0 {
+		pShowWindow.Call(h, 4) // SW_SHOWNOACTIVATE
+	}
+	for _, after := range []uintptr{^uintptr(0), ^uintptr(1)} { // topmost, then ordinary again
+		pSetWindowPos.Call(h, after, 0, 0, 0, 0, 0x13) // NOSIZE|NOMOVE|NOACTIVATE
+	}
 }
 
 // Alert shows a plain message box.

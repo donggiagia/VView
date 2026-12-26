@@ -18,7 +18,7 @@ type Fake struct {
 
 // NewFake makes a screen showing a colour gradient on each monitor.
 func NewFake(mons ...Monitor) *Fake {
-	f := &Fake{mons: mons}
+	f := &Fake{mons: withAll(mons)}
 	f.paint()
 	return f
 }

@@ -64,7 +64,10 @@ type msg struct {
 	x, y int32
 }
 
-const bannerW = 420
+const (
+	bannerW = 500
+	bannerB = 164 // the part taken by the buttons
+)
 
 const (
 	wmPaint, wmClose, wmCommand, wmTimer, wmNCHitTest, wmSetFont = 0x0F, 0x10, 0x111, 0x113, 0x84, 0x30
@@ -78,6 +81,7 @@ type Banner struct {
 	font uintptr
 	bg   uintptr
 	off  func()
+	chat func()
 	mu   sync.Mutex
 	text string
 }
@@ -99,12 +103,16 @@ var bannerProc = windows.NewCallback(func(h, m, w, l uintptr) uintptr {
 		b.mu.Lock()
 		t, _ := windows.UTF16FromString(b.text)
 		b.mu.Unlock()
-		r.L, r.R = 14*d/96, (bannerW-90)*d/96
+		r.L, r.R = 14*d/96, (bannerW-bannerB)*d/96
 		pDrawText.Call(dc, uintptr(unsafe.Pointer(&t[0])), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x24) // VCENTER|SINGLELINE
 		pEndPaint.Call(h, uintptr(unsafe.Pointer(&ps)))
 		return 0
 	case wmCommand:
-		go b.off()
+		if w&0xFFFF == 2 {
+			go b.chat()
+		} else {
+			go b.off()
+		}
 		return 0
 	case wmClose:
 		return 0
@@ -140,9 +148,10 @@ func (b *Banner) place() {
 	pInvalidateRect.Call(b.hwnd, 0, 1)
 }
 
-// NewBanner creates the notice, hidden. disconnect is called by its button.
-func NewBanner(disconnect func()) *Banner {
-	b := &Banner{off: disconnect}
+// NewBanner creates the notice, hidden. Its buttons call
+// disconnect and chat.
+func NewBanner(disconnect, chat func()) *Banner {
+	b := &Banner{off: disconnect, chat: chat}
 	theBanner = b
 	ready := make(chan struct{})
 	go func() {
@@ -159,9 +168,11 @@ func NewBanner(disconnect func()) *Banner {
 		const topmostToolNoActivate = 0x8 | 0x80 | 0x08000000
 		b.hwnd, _, _ = pCreateWindowEx.Call(topmostToolNoActivate, uintptr(unsafe.Pointer(wc.name)),
 			uintptr(unsafe.Pointer(str("VView"))), 0x80000000, 0, 0, 10, 10, 0, 0, inst, 0)
-		btn, _, _ := pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(str("BUTTON"))), uintptr(unsafe.Pointer(str("Ngắt"))),
-			0x50000000, uintptr((bannerW-78)*d/96), uintptr(9*d/96), uintptr(66*d/96), uintptr(28*d/96), b.hwnd, 1, inst, 0)
-		pSendMessage.Call(btn, wmSetFont, b.font, 1)
+		for i, text := range []string{"Ngắt", "Chat"} { // command 1 and 2
+			btn, _, _ := pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(str("BUTTON"))), uintptr(unsafe.Pointer(str(text))),
+				0x50000000, uintptr((bannerW-78-i*74)*d/96), uintptr(9*d/96), uintptr(66*d/96), uintptr(28*d/96), b.hwnd, uintptr(i+1), inst, 0)
+			pSendMessage.Call(btn, wmSetFont, b.font, 1)
+		}
 		close(ready)
 		var m msg
 		for {

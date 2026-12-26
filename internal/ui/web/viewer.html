@@ -4,25 +4,34 @@
 <meta charset="utf-8">
 <title>VView</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.png">
 </head>
 <body class="viewer">
-<div class="bar">
+<div class="bar" id="bar">
   <b id="peer"></b>
   <select id="mon" aria-label="Màn hình" hidden></select>
+  <button type="button" id="full" aria-pressed="false">Toàn màn hình</button>
   <button type="button" id="fit" aria-pressed="true">Vừa khung</button>
   <select id="combo" aria-label="Phím đặc biệt">
     <option value="">Phím đặc biệt</option>
     <option value="MetaLeft">Phím Windows</option>
     <option value="AltLeft Tab">Alt + Tab</option>
     <option value="AltLeft F4">Alt + F4</option>
-    <option value="ControlLeft ShiftLeft Escape">Ctrl + Shift + Esc</option>
+    <option value="ControlLeft ShiftLeft Escape">Ctrl + Shift + Esc (Trình quản lý tác vụ)</option>
     <option value="MetaLeft KeyD">Windows + D</option>
     <option value="MetaLeft KeyR">Windows + R</option>
     <option value="PrintScreen">Print Screen</option>
+    <option value="!reboot" id="reboot" disabled>Khởi động lại máy kia…</option>
   </select>
+  <button type="button" id="sound" aria-pressed="false" disabled>Âm thanh: tắt</button>
+  <button type="button" id="file" disabled>Gửi file</button>
+  <button type="button" id="chat" aria-pressed="false" aria-controls="talk" title="Phím F1">Chat</button>
   <span id="note" class="note" role="status"></span>
+  <button type="button" id="slim" class="slim-btn" title="Ẩn thanh này để hình rộng hơn">Thu gọn</button>
   <button type="button" id="stop" class="stop">Ngắt</button>
 </div>
+<button type="button" id="pull" class="pull" aria-controls="bar" hidden>Thanh công cụ</button>
+<div class="work">
 <div id="stage" class="fit">
   <canvas id="screen" width="16" height="9" tabindex="0" aria-label="Màn hình máy kia"></canvas>
   <div id="veil"><form id="again">
@@ -34,6 +43,46 @@
     </div>
   </form></div>
 </div>
+<aside class="talk" id="talk" aria-label="Chat và gửi file" hidden>
+    <ol class="lines" aria-live="polite" aria-label="Nội dung chat"></ol>
+    <p class="waiting" hidden></p>
+    <form>
+      <textarea rows="2" maxlength="4000" placeholder="Nhấn F1 để chat nhanh" aria-label="Tin nhắn" disabled></textarea>
+      <div class="row">
+        <button type="button" class="clip" title="Có thể kéo thả file vào cửa sổ này" disabled>Gửi file</button>
+        <input type="file" multiple hidden>
+        <button type="submit" class="primary" disabled>Gửi</button>
+      </div>
+    </form>
+</aside>
+</div>
+<dialog id="dview" aria-labelledby="dview-h">
+  <form method="dialog">
+    <h2 id="dview-h">Hiển thị máy kia thế nào?</h2>
+    <fieldset>
+      <legend>Cửa sổ trên máy này</legend>
+      <label class="check"><input type="radio" name="mode" value="normal" checked> Cửa sổ bình thường</label>
+      <label class="check"><input type="radio" name="mode" value="max"> Phóng to, vẫn thấy thanh tác vụ</label>
+      <label class="check"><input type="radio" name="mode" value="full"> <span>Toàn màn hình<span id="res"></span></span></label>
+    </fieldset>
+    <fieldset id="which" hidden><legend>Màn hình của máy kia</legend></fieldset>
+    <div class="row end">
+      <button type="submit" class="primary">Xem</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dreboot" aria-labelledby="dreboot-h">
+  <form method="dialog">
+    <h2 id="dreboot-h">Khởi động lại máy kia?</h2>
+    <p>Máy kia sẽ khởi động lại sau 5 giây. Sau đó phải có người đăng nhập Windows trên máy đó thì bạn mới kết nối lại được.</p>
+    <label class="check"><input type="checkbox" id="force"> Đóng cả chương trình chưa lưu. Dữ liệu chưa lưu sẽ mất</label>
+    <div class="row end">
+      <button type="button" value="cancel">Hủy</button>
+      <button type="submit" class="primary">Khởi động lại</button>
+    </div>
+  </form>
+</dialog>
+<script src="talk.js"></script>
 <script src="viewer.js"></script>
 </body>
 </html>

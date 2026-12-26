@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>VView – Chat</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.png">
+</head>
+<body class="chat">
+<header>
+  <p><span id="with"></span></p>
+  <button type="button" id="kick" class="stop">Ngắt</button>
+</header>
+<section class="talk" id="talk" aria-label="Chat và gửi file">
+    <ol class="lines" aria-live="polite" aria-label="Nội dung chat"></ol>
+    <p class="waiting" hidden></p>
+    <form>
+      <textarea rows="2" maxlength="4000" placeholder="Nhập tin nhắn" aria-label="Tin nhắn" disabled></textarea>
+      <div class="row">
+        <button type="button" class="clip" title="Có thể kéo thả file vào cửa sổ này" disabled>Gửi file</button>
+        <input type="file" multiple hidden>
+        <button type="submit" class="primary" disabled>Gửi</button>
+      </div>
+    </form>
+</section>
+<p id="note" class="error" role="alert"></p>
+<script src="talk.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

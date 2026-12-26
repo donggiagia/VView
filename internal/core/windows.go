@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,7 +22,10 @@ import (
 	"vview/internal/ui"
 )
 
-type windowInit struct{ URL, Dir string }
+type windowInit struct {
+	Dir    string
+	Window ui.WindowOptions
+}
 
 type viewerInit struct {
 	Server, Target, Password, Dir string
@@ -30,7 +34,7 @@ type viewerInit struct {
 
 func webDir(dir string) string { return filepath.Join(dir, "webview") }
 
-// follow obeys the core: "show" and "quit". gone runs when the core dies.
+// follow obeys the core: "show", "raise" and "quit". gone runs when the core dies.
 func follow(in *bufio.Reader, w *ui.Window, gone func()) {
 	for {
 		line, err := in.ReadString('\n')
@@ -41,22 +45,28 @@ func follow(in *bufio.Reader, w *ui.Window, gone func()) {
 		switch line {
 		case "show\n":
 			w.Show()
+		case "raise\n":
+			w.Raise()
 		case "quit\n":
 			w.Close()
 		}
 	}
 }
 
-// RunWindow is the main window's process.
+// RunWindow is the process of the main window or the chat window.
 func RunWindow() error {
 	in := bufio.NewReader(os.Stdin)
 	var i windowInit
 	if err := readInit(in, &i); err != nil {
 		return err
 	}
-	w, err := ui.NewWindow("VView", i.URL, webDir(i.Dir), 800, 430, true)
+	i.Window.DataDir = webDir(i.Dir)
+	w, err := ui.NewWindow(i.Window)
 	if err != nil {
 		return err
+	}
+	if !i.Window.Quiet {
+		w.Show()
 	}
 	go follow(in, w, w.Close) // without the core this window shows nothing useful
 	w.Run()
@@ -71,8 +81,14 @@ func readInit(in *bufio.Reader, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// reconnectFor is how long a dropped session keeps trying to come back.
-const reconnectFor = 30 * time.Second
+const (
+	// reconnectFor is how long a dropped session keeps trying to come back.
+	reconnectFor = 30 * time.Second
+	// rebootFor is the same when the other machine is restarting, and
+	// rebootPause spaces the tries so that the server does not object.
+	rebootFor   = 15 * time.Minute
+	rebootPause = 5 * time.Second
+)
 
 type viewer struct {
 	viewerInit
@@ -80,9 +96,12 @@ type viewer struct {
 	ctx   context.Context
 	retry chan string
 	close func()
+	// window changes how the window fills the screen.
+	window func(mode string)
 
-	mu   sync.Mutex
-	live *session.Viewer
+	mu     sync.Mutex
+	live   *session.Viewer
+	reboot bool // the other machine is restarting
 }
 
 // RunViewer is the process of one remote-control window.
@@ -100,21 +119,34 @@ func RunViewer() error {
 	l.Handle("/ws/view", func(rw http.ResponseWriter, r *http.Request) {
 		once.Do(func() { v.serve(rw, r) })
 	})
-	w, err := ui.NewWindow("VView "+proto.FormatID(v.Target), l.URL("viewer.html"), webDir(v.Dir), 1180, 760, false)
+	ui.Upload(l, "/api/upload", func(ctx context.Context, name string, size int64, r io.Reader) error {
+		s := v.session()
+		if s == nil {
+			return session.ErrNoSession
+		}
+		return s.SendFile(ctx, name, size, r)
+	})
+	w, err := ui.NewWindow(ui.WindowOptions{Title: "VView " + proto.FormatID(v.Target), URL: l.URL("viewer.html"),
+		DataDir: webDir(v.Dir), W: 1180, H: 760})
 	if err != nil {
 		return err
 	}
-	v.close = w.Close
+	v.close, v.window = w.Close, w.SetMode
 	go follow(in, w, func() {}) // a restarting core must not end this session
 	w.Run()
-	v.mu.Lock()
-	s := v.live
-	v.mu.Unlock()
-	if s != nil {
+	if s := v.session(); s != nil {
 		s.Close()
 	}
 	return nil
 }
+
+func (v *viewer) session() *session.Viewer {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.live
+}
+
+func (v *viewer) modeFile() string { return filepath.Join(v.Dir, "view.mode") }
 
 type pageState struct {
 	T     string `json:"t"`
@@ -156,11 +188,29 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		case "close":
 			v.close()
-		case session.CInput, session.CAck, session.CMonitor, session.CRelease:
-			v.mu.Lock()
-			s := v.live
-			v.mu.Unlock()
-			if s != nil {
+		case "window":
+			v.window(c.S)
+			if c.I == 1 { // chosen in the dialog: offer it first next time
+				os.WriteFile(v.modeFile(), []byte(c.S), 0o600)
+			}
+		case "folder":
+			if err := openFolder(); err != nil {
+				v.tell(session.Ctl{T: "note", S: err.Error()})
+			}
+		case session.CChat:
+			err := session.ErrNoSession
+			if s := v.session(); s != nil {
+				err = s.Chat(c.S)
+			}
+			if err != nil {
+				v.tell(session.Ctl{T: "note", S: err.Error()})
+			}
+		case "cancel":
+			if s := v.session(); s != nil {
+				s.CancelFile(int64(c.N))
+			}
+		case session.CInput, session.CAck, session.CMonitor, session.CRelease, session.CAudio, session.CRestart:
+			if s := v.session(); s != nil {
 				s.Send(c)
 			}
 		}
@@ -176,13 +226,25 @@ func (v *viewer) connect() (*session.Viewer, error) {
 	s, err := session.Connect(v.ctx, c, v.Target, v.Password, session.ViewerOptions{
 		Clip:    clip.System(),
 		OnFrame: func(b []byte) { <-up; v.page.Write(v.ctx, websocket.MessageBinary, b) },
-		OnCtl:   func(c session.Ctl) { <-up; v.tell(c) },
+		OnCtl: func(c session.Ctl) {
+			<-up
+			if c.T == session.CRestart && c.S == "" {
+				v.mu.Lock()
+				v.reboot = true
+				v.mu.Unlock()
+			}
+			v.tell(c)
+		},
+		OnItem: func(it session.Item) { v.tell(map[string]any{"t": "item", "item": it}) },
+		OnAudio: func(b []byte) { // told from a picture by a number no picture has
+			v.page.Write(v.ctx, websocket.MessageBinary, append([]byte{255, 255, 255, 255}, b...))
+		},
 	})
 	if err != nil {
 		return nil, err
 	}
 	v.mu.Lock()
-	v.live = s
+	v.live, v.reboot = s, false
 	v.mu.Unlock()
 	v.tell(pageState{T: "state", S: "live"})
 	close(up)
@@ -191,8 +253,12 @@ func (v *viewer) connect() (*session.Viewer, error) {
 
 // drive runs the session through its life: connect, drop, reconnect, fail.
 func (v *viewer) drive() {
+	if b, err := os.ReadFile(v.modeFile()); err == nil {
+		v.tell(session.Ctl{T: "window", S: string(b)})
+	}
 	v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối tới máy " + proto.FormatID(v.Target) + "…", Peer: proto.FormatID(v.Target)})
 	var deadline time.Time // set while reconnecting
+	rebooting := false
 	for {
 		s, err := v.connect()
 		if err == nil {
@@ -201,9 +267,10 @@ func (v *viewer) drive() {
 			<-s.Done()
 			v.mu.Lock()
 			v.live = nil
+			rebooting = v.reboot
 			v.mu.Unlock()
 			if err = s.Err(); err != nil {
-				deadline = time.Now().Add(reconnectFor)
+				deadline = time.Now().Add(map[bool]time.Duration{false: reconnectFor, true: rebootFor}[rebooting])
 			}
 		}
 		if v.ctx.Err() != nil {
@@ -212,8 +279,13 @@ func (v *viewer) drive() {
 		wrong := errors.Is(err, session.ErrWrongPassword)
 		var locked session.LockedError
 		if !wrong && !errors.As(err, &locked) && time.Now().Before(deadline) {
-			v.tell(pageState{T: "state", S: "retry", Msg: "Mất kết nối, đang nối lại…"})
-			time.Sleep(time.Second)
+			st, pause := pageState{T: "state", S: "retry", Msg: "Mất kết nối, đang nối lại…"}, time.Second
+			if rebooting {
+				st.Msg = "Máy kia đang khởi động lại. VView tự nối lại sau khi có người đăng nhập Windows trên máy đó."
+				pause = rebootPause
+			}
+			v.tell(st)
+			time.Sleep(pause)
 			continue
 		}
 		deadline = time.Time{}

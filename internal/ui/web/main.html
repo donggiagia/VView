@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>VView</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.png">
 </head>
 <body class="home">
 <main>
@@ -46,7 +47,8 @@
 
 <div id="active" class="active" hidden>
   <span id="activetext"></span>
-  <button type="button" id="kick">Ngắt</button>
+  <span class="row"><button type="button" id="chat">Chat</button>
+  <button type="button" id="kick">Ngắt</button></span>
 </div>
 
 <footer>
@@ -54,6 +56,7 @@
   <label class="check"><input type="checkbox" id="autostart"> Chạy cùng Windows</label>
   <label class="check"><input type="checkbox" id="restart"> Tự chạy lại khi lỗi</label>
   <nav>
+    <button type="button" id="hide" class="link" title="Chỉ còn biểu tượng cạnh đồng hồ. VView vẫn nhận kết nối">Thu xuống khay</button>
     <button type="button" id="settings" class="link">Máy chủ</button>
     <button type="button" id="about" class="link">Giới thiệu</button>
   </nav>
@@ -78,7 +81,7 @@
   <form method="dialog">
     <h2 id="dserver-h">Máy chủ trung gian</h2>
     <p>Hai máy phải dùng cùng một máy chủ thì mới tìm thấy nhau.</p>
-    <label for="server">Địa chỉ, ví dụ vview.ten-cua-ban.workers.dev</label>
+    <label for="server">Địa chỉ, ví dụ vview.donggiagia.com</label>
     <input id="server" autocomplete="off" spellcheck="false">
     <p class="error" role="alert"></p>
     <div class="row end">

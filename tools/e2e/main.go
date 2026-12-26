@@ -6,6 +6,10 @@
 //	e2e viewer SERVER ID PASSWORD EXE  open EXE's viewer window directly
 //	e2e probe SERVER DIR SECONDS     control the VView using DIR and measure pictures
 //	e2e pull  SERVER ID PASSWORD SECONDS  the same for any machine
+//	e2e talk  SERVER DIR FILES       control the VView using DIR, chat and swap files
+//	e2e desk  NAME run EXE ARGS      run EXE on a hidden desktop, out of the user's way
+//	e2e desk  NAME list              list the windows there
+//	e2e desk  NAME minimize TITLE    minimize one
 package main
 
 import (
@@ -19,14 +23,17 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"math"
 	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"vview/internal/audio"
 	"vview/internal/input"
 	"vview/internal/proto"
 	"vview/internal/relay"
@@ -80,6 +87,26 @@ func (s *scroller) Grab() (*image.RGBA, error) {
 	return &img, nil
 }
 
+// tone is a sound too soft to notice.
+func tone(ctx context.Context, out func([]int16)) error {
+	pcm := make([]int16, audio.PacketFrames*audio.Channels)
+	tick := time.NewTicker(time.Second / 50)
+	defer tick.Stop()
+	for n := 0; ; {
+		for i := 0; i < len(pcm); i += 2 {
+			pcm[i] = int16(80 * math.Sin(2*math.Pi*500*float64(n)/audio.Rate))
+			pcm[i+1] = pcm[i]
+			n++
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+			out(pcm)
+		}
+	}
+}
+
 func main() {
 	a := os.Args[1:]
 	_, key, _ := ed25519.GenerateKey(nil)
@@ -92,9 +119,20 @@ func main() {
 		// A fingerprint shows whether the password changed without printing it.
 		fmt.Printf("id=%s default=%v pwhash=%x\n", st.ID(), def, sha256.Sum256([]byte(pw)))
 	case "host":
+		heard := make(chan session.Item, 1000)
 		scr := screen.NewFake(screen.Monitor{W: 1440, H: 900, Primary: true}, screen.Monitor{X: 1440, W: 1024, H: 768})
 		h := session.NewHost(session.HostOptions{Password: func() string { return a[2] }, Input: printer{},
-			NewScreen: func() (screen.Source, error) { return scr, nil }, OnChange: func(id string) { fmt.Println("control:", id) }})
+			NewScreen: func() (screen.Source, error) { return scr, nil }, OnChange: func(id string) { fmt.Println("control:", id) },
+			Audio: tone, OnItem: func(it session.Item) { fmt.Printf("item %+v\n", it); heard <- it },
+			Restart: func(force bool) error { fmt.Println("restart, force:", force); return nil }})
+		go func() {
+			for it := range heard { // answer the way a person would
+				if it.Text == "ping" && !it.Mine {
+					h.Chat("pong")
+					h.SendFile(ctx, "từ máy kia.txt", 5, strings.NewReader("hello"))
+				}
+			}
+		}()
 		go func() {
 			for i := 0; ; i++ {
 				x := i * 8 % 1200
@@ -134,6 +172,23 @@ func main() {
 		fmt.Println(cmd.Process.Pid)
 		in.Write(append(b, '\n'))
 		cmd.Wait()
+	case "talk":
+		st, err := secret.Open(a[2])
+		check(err)
+		pw, _ := st.Password()
+		c, err := relay.Dial(ctx, a[1], key, proto.RoleViewer)
+		check(err)
+		v, err := session.Connect(ctx, c, st.ID(), pw, session.ViewerOptions{
+			OnFrame: func([]byte) {}, OnCtl: func(session.Ctl) {}, Dir: func() (string, error) { return a[3], nil },
+			OnItem: func(it session.Item) { fmt.Printf("item %+v\n", it) }})
+		check(err)
+		fmt.Println("connected")
+		check(v.Chat("Chào anh, em gửi file nhé"))
+		check(v.SendFile(ctx, "báo cáo.txt", 11, strings.NewReader("hello world")))
+		<-v.Done()
+		fmt.Println("ended:", v.Err())
+	case "desk":
+		desk(a[1], a[2], a[3:])
 	case "probe", "pull":
 		id, pw := a[2], a[3]
 		if a[0] == "probe" {

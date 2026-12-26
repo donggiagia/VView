@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là giai đoạn 1, bản 0.1.0, chỉ chạy trên Windows 10/11 64-bit.
+Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.2.0, chỉ chạy trên Windows 10/11 64-bit.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -17,6 +17,17 @@ Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. �
 Mở `vview.exe` trên hai máy. App tự dùng máy chủ `vview.donggiagia.com` và hiện ID sau vài giây. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
 
 Bản tự biên dịch chưa có sẵn địa chỉ này: bấm **Máy chủ** và nhập `vview.donggiagia.com`, hoặc xem phần **Tự biên dịch**.
+
+## Trong cửa sổ điều khiển
+
+Khi vừa kết nối, app hỏi cách hiển thị: cửa sổ bình thường, phóng to hoặc toàn màn hình. Nếu máy kia có nhiều màn hình thì chọn xem từng màn hình hay tất cả cùng lúc. Đổi lại lúc nào cũng được trên thanh công cụ. Bấm **Thu gọn** để ẩn thanh này cho hình rộng hơn, bấm **Thanh công cụ** ở mép trên để hiện lại. Khi toàn màn hình, thanh luôn thu gọn sẵn.
+
+- **Chat (F1):** mở khung chat bên phải. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc bấm **Chat** trên bảng đỏ. Nội dung chat không được lưu lại.
+- **Gửi file:** cả hai bên đều gửi được bằng nút **Gửi file** hoặc kéo thả file vào cửa sổ. File nhận nằm trong `Downloads\VView`, không ghi đè file cũ. Muốn gửi thư mục thì nén lại trước.
+- **Âm thanh:** nghe tiếng đang phát trên máy kia, mặc định tắt. App không thu micro. Nút này không làm máy kia im tiếng.
+- **Phím đặc biệt, Khởi động lại máy kia:** app hỏi lại trước khi làm. Sau khi khởi động lại phải có người đăng nhập Windows trên máy đó, rồi app tự nối lại trong vòng 15 phút.
+
+Các chức năng này cần bản 0.2.0 trên cả hai máy. Nút nào máy kia chưa hỗ trợ sẽ bị mờ.
 
 ## Chạy thử trong mạng nội bộ
 
@@ -74,16 +85,16 @@ Hạn mức miễn phí theo tài liệu Cloudflare tháng 12/2026: 100.000 yêu
 - **Mật khẩu:** mặc định là mật khẩu ngẫu nhiên, đổi mới khi mở lại app sau lần bấm **Thoát** (tắt máy hay app bị lỗi thì giữ nguyên). Bấm **Đặt mật khẩu mặc định** để dùng một mật khẩu cố định.
 - **Chạy cùng Windows:** app tự chạy ở khay hệ thống sau khi đăng nhập Windows. Nếu chuyển `vview.exe` sang thư mục khác, mở app một lần để cập nhật đường dẫn.
 - **Tự chạy lại khi lỗi:** app bị lỗi hoặc bị tắt đột ngột sẽ tự mở lại với ID và mật khẩu cũ.
-- **Thoát hẳn:** bấm chuột phải vào biểu tượng ở khay, chọn **Thoát**. Nút X chỉ đóng cửa sổ, máy vẫn nhận kết nối.
+- **Thoát hẳn:** bấm chuột phải vào biểu tượng ở khay, chọn **Thoát**. Nút X, nút thu nhỏ và **Thu xuống khay** chỉ cất cửa sổ, máy vẫn nhận kết nối.
 - **Giới thiệu:** ở góc dưới cửa sổ chính và trong menu của biểu tượng ở khay.
 
 Khi có người điều khiển, máy bị điều khiển luôn hiện bảng đỏ ở góc màn hình kèm nút **Ngắt**.
 
-## Giới hạn của giai đoạn 1
+## Giới hạn hiện tại
 
 - Chưa điều khiển được hộp thoại UAC, màn hình khóa, màn hình đăng nhập và Ctrl+Alt+Del. Phần này cần một dịch vụ Windows, làm ở giai đoạn 2.
 - Khi `vview.exe` chạy quyền thường, Windows không cho nó điều khiển cửa sổ đang chạy quyền quản trị.
-- Chưa có gửi tệp, chat, âm thanh và bản Linux.
+- Chưa có bản Linux.
 - App gồm hai tiến trình trông chừng nhau. Nếu cả hai bị tắt cùng một lúc thì phải mở lại bằng tay.
 - Chưa có chữ ký số nên Windows SmartScreen có thể cảnh báo khi mở lần đầu. Chỉ chạy tệp lấy từ nguồn của bạn và đối chiếu với `SHA256SUMS.txt`.
 - Nếu gõ tiếng Việt bị lặp dấu, tắt Unikey ở một trong hai máy.
@@ -106,4 +117,4 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.2.0` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.

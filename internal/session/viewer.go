@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -22,6 +23,10 @@ type ViewerOptions struct {
 	OnFrame func([]byte) // a marshalled screen.Frame; must be acknowledged
 	OnCtl   func(Ctl)
 	Clip    clip.Board // may be nil
+	OnItem  func(Item) // chat and files; must not call the Viewer
+	OnAudio func([]byte)
+	// Dir says where received files go; nil means Downloads.
+	Dir func() (string, error)
 }
 
 // Viewer is a live session controlling another machine.
@@ -33,6 +38,7 @@ type Viewer struct {
 	once sync.Once
 	err  error // nil when ended on purpose
 	clip *clip.Sync
+	talk *talk
 }
 
 // Connect asks target for control. It closes c on failure or when the
@@ -152,8 +158,10 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 	if v.pc, err = newPeer(ice); err != nil {
 		return nil, err
 	}
+	life, over := context.WithCancel(context.Background())
 	defer func() {
 		if err != nil {
+			over()
 			discard(v.pc)
 		}
 	}()
@@ -176,6 +184,22 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 	for _, d := range []*webrtc.DataChannel{ctl, vid} {
 		d.OnOpen(func() { ready <- struct{}{} })
 	}
+	v.talk = newTalk(life, func(c Ctl) error { return v.ctl.sendCtl(c) }, o.OnItem, o.Dir)
+	file, err := v.pc.CreateDataChannel("file", nil)
+	if err != nil {
+		return nil, err
+	}
+	v.talk.use(file)
+	never, once := false, uint16(0) // late sound is not worth repeating
+	sound, err := v.pc.CreateDataChannel("audio", &webrtc.DataChannelInit{Ordered: &never, MaxRetransmits: &once})
+	if err != nil {
+		return nil, err
+	}
+	sound.OnMessage(func(m webrtc.DataChannelMessage) {
+		if o.OnAudio != nil {
+			o.OnAudio(m.Data)
+		}
+	})
 	ctl.OnMessage(func(m webrtc.DataChannelMessage) {
 		b, err := v.ctl.add(m.Data)
 		if err != nil {
@@ -189,6 +213,8 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 		switch c.T {
 		case CBye:
 			go v.finish(nil)
+		case CChat:
+			v.talk.heard(c.S)
 		case CClip:
 			if v.clip != nil {
 				v.clip.Remote(c.S)
@@ -237,6 +263,7 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 			return nil, ErrNoPath
 		}
 	}
+	go func() { <-v.done; over() }()
 	go func() { // keep the server connection drained for as long as it lives
 		for range c.Recv() {
 		}
@@ -260,6 +287,17 @@ func (v *Viewer) finish(err error) {
 
 // Send delivers a control message to the host.
 func (v *Viewer) Send(c Ctl) error { return v.ctl.sendCtl(c) }
+
+// Chat sends a message.
+func (v *Viewer) Chat(text string) error { return v.talk.chat(text) }
+
+// SendFile sends a file and waits until it is there.
+func (v *Viewer) SendFile(ctx context.Context, name string, size int64, r io.Reader) error {
+	return v.talk.send(ctx, name, size, r)
+}
+
+// CancelFile stops a file going either way.
+func (v *Viewer) CancelFile(id int64) { v.talk.cancel(id) }
 
 // Done is closed when the session ends.
 func (v *Viewer) Done() <-chan struct{} { return v.done }

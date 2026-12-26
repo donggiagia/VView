@@ -14,9 +14,11 @@ import (
 	"fyne.io/systray"
 
 	"vview/internal/about"
+	"vview/internal/audio"
 	"vview/internal/autostart"
 	"vview/internal/clip"
 	"vview/internal/input"
+	"vview/internal/power"
 	"vview/internal/proto"
 	"vview/internal/relay"
 	"vview/internal/screen"
@@ -47,6 +49,7 @@ type core struct {
 	win     *child
 	viewers map[*child]bool
 	show    string // dialog the main window should open
+	talk    talk
 }
 
 // Run works until the user quits. It must be called on the main thread.
@@ -70,13 +73,18 @@ func Run(opt Options) error {
 		return err
 	}
 	c.api()
-	c.banner = ui.NewBanner(func() { c.host.Disconnect() })
+	c.talkAPI()
+	c.banner = ui.NewBanner(func() { c.host.Disconnect() }, func() { c.openChat(false) })
 	c.host = session.NewHost(session.HostOptions{
 		Password:  func() string { p, _ := st.Password(); return p },
 		NewScreen: screen.NewGDI,
 		Input:     input.System(),
 		Clip:      clip.System(),
+		Audio:     audio.Capture,
+		Restart:   restart,
+		OnItem:    c.said,
 		OnChange: func(id string) {
+			c.talkChanged(id)
 			if id == "" {
 				c.banner.Hide()
 			} else {
@@ -98,6 +106,19 @@ func Run(opt Options) error {
 	}()
 	systray.Run(c.tray, nil)
 	return nil
+}
+
+// restart restarts Windows and has VView come back once someone signs in,
+// even if it does not normally start by itself.
+func restart(force bool) error {
+	if err := autostart.Default.Once(true); err != nil {
+		log.Printf("start after the restart: %v", err)
+	}
+	err := power.Restart(force)
+	if err != nil {
+		autostart.Default.Once(false)
+	}
+	return err
 }
 
 func (c *core) tray() {
@@ -127,7 +148,7 @@ func (c *core) quit() {
 	}
 	c.host.Disconnect()
 	c.mu.Lock()
-	kids := []*child{c.win}
+	kids := []*child{c.win, c.talk.win}
 	for v := range c.viewers {
 		kids = append(kids, v)
 	}
@@ -189,7 +210,8 @@ func (c *core) openMain(dialog string) {
 		c.win.tell("show")
 		return
 	}
-	k, err := spawn("window", windowInit{URL: c.local.URL("main.html"), Dir: c.opt.Dir})
+	k, err := spawn("window", windowInit{Dir: c.opt.Dir, Window: ui.WindowOptions{Title: "VView", URL: c.local.URL("main.html"),
+		W: 860, H: 430, Fixed: true, ToTray: true}})
 	if err != nil {
 		log.Printf("window: %v", err)
 		return
@@ -280,6 +302,12 @@ func (c *core) api() {
 	ui.JSON(c.local, "/api/disconnect", func(struct{}) (any, error) {
 		c.host.Disconnect()
 		return reply(nil)
+	})
+	ui.JSON(c.local, "/api/hide", func(struct{}) (any, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.win.tell("quit") // the tray icon stays, and so does everything else
+		return nil, nil
 	})
 	ui.JSON(c.local, "/api/copy", func(in struct{ Text string }) (any, error) {
 		return nil, clip.System().Set(in.Text)

@@ -75,6 +75,9 @@ type rig struct {
 	clip   *board
 	mu     sync.Mutex
 	wire   []proto.Msg
+	dir    string
+	items  *items
+	forced chan bool
 }
 
 func key() ed25519.PrivateKey { _, k, _ := ed25519.GenerateKey(nil); return k }
@@ -95,9 +98,11 @@ func newRigWith(t *testing.T, o server.Options) *rig {
 		t.Cleanup(func() { srv.Close(); hs.Close() })
 		url = strings.Replace(hs.URL, "http", "ws", 1)
 	}
-	r := &rig{t: t, url: url, sink: &sink{}, clip: &board{},
+	r := &rig{t: t, url: url, sink: &sink{}, clip: &board{}, dir: t.TempDir(), items: newItems(), forced: make(chan bool, 1),
 		screen: screen.NewFake(screen.Monitor{W: 640, H: 480, Primary: true}, screen.Monitor{X: 640, W: 320, H: 200})}
 	r.host = NewHost(HostOptions{Password: func() string { return pass }, Input: r.sink, Clip: r.clip,
+		OnItem: r.items.add, Dir: func() (string, error) { return r.dir, nil }, Audio: fakeSound,
+		Restart:   func(force bool) error { r.forced <- force; return nil },
 		NewScreen: func() (screen.Source, error) { return r.screen, nil }})
 	c, err := relay.Dial(context.Background(), r.url, key(), proto.RoleHost)
 	if err != nil {
@@ -121,6 +126,10 @@ type view struct {
 	cur   int
 	block int
 	clip  *board
+	ctls  []Ctl
+	dir   string
+	items *items
+	sound [][]byte
 }
 
 func (r *rig) connect(k ed25519.PrivateKey, pw string) (*view, error) {
@@ -129,9 +138,11 @@ func (r *rig) connect(k ed25519.PrivateKey, pw string) (*view, error) {
 		r.t.Fatal(err)
 	}
 	c.Trace = r.trace
-	w := &view{clip: &board{}, block: -1}
+	w := &view{clip: &board{}, block: -1, dir: r.t.TempDir(), items: newItems()}
 	ready := make(chan struct{})
 	v, err := Connect(context.Background(), c, r.id, pw, ViewerOptions{Clip: w.clip,
+		OnItem: w.items.add, Dir: func() (string, error) { return w.dir, nil },
+		OnAudio: func(b []byte) { w.mu.Lock(); w.sound = append(w.sound, b); w.mu.Unlock() },
 		OnFrame: func(b []byte) {
 			<-ready
 			f, err := screen.ParseFrame(b)
@@ -150,6 +161,7 @@ func (r *rig) connect(k ed25519.PrivateKey, pw string) (*view, error) {
 		OnCtl: func(c Ctl) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
+			w.ctls = append(w.ctls, c)
 			switch c.T {
 			case CMons:
 				w.mons, w.cur = c.Mons, c.I
@@ -198,7 +210,7 @@ func TestSessionEndToEnd(t *testing.T) {
 	red := color.RGBA{220, 30, 30, 255}
 	r.screen.Fill(image.Rect(100, 100, 200, 200), red)
 	wait(t, "picture", v.shows(red, 150, 150))
-	wait(t, "monitor list", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return len(v.mons) == 2 })
+	wait(t, "monitor list", func() bool { v.mu.Lock(); defer v.mu.Unlock(); return len(v.mons) == 3 && v.mons[2].All })
 
 	v.Send(Ctl{T: CInput, E: &input.Event{T: input.Key, Code: "KeyA", Down: true}})
 	wait(t, "key press", func() bool { e, _ := r.sink.last(); return e.Code == "KeyA" && e.Down })

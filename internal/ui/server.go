@@ -3,11 +3,13 @@
 package ui
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -78,6 +80,24 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r2.URL.Path = "/" + rest
 	r2.URL.RawPath = ""
 	l.mux.ServeHTTP(w, r2)
+}
+
+// Upload registers a handler that takes a file as the body of a POST, with its
+// name in the query.
+func Upload(l *Local, path string, f func(ctx context.Context, name string, size int64, r io.Reader) error) {
+	l.Handle(path, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.ContentLength < 0 {
+			http.Error(w, "POST with a length only", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var out any = struct{}{}
+		if err := f(r.Context(), r.URL.Query().Get("name"), r.ContentLength, r.Body); err != nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			out = map[string]string{"error": err.Error()}
+		}
+		json.NewEncoder(w).Encode(out)
+	})
 }
 
 // JSON registers a POST handler that takes In and returns a value or an

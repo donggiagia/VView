@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"io"
 	"runtime"
 	"slices"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/pion/webrtc/v4"
 
+	"vview/internal/audio"
 	"vview/internal/clip"
 	"vview/internal/input"
 	"vview/internal/pake"
@@ -28,6 +30,14 @@ type HostOptions struct {
 	NewScreen func() (screen.Source, error)
 	Input     input.Sink
 	Clip      clip.Board // may be nil
+	// Audio captures this machine's sound until the context ends.
+	Audio func(ctx context.Context, out func([]int16)) error
+	// Restart restarts Windows, soon after returning.
+	Restart func(force bool) error
+	// OnItem reports chat and files. It must not call the Host.
+	OnItem func(Item)
+	// Dir says where received files go; nil means Downloads.
+	Dir func() (string, error)
 	// OnChange reports the ID now in control, or "" when nobody is.
 	OnChange func(viewerID string)
 }
@@ -264,6 +274,40 @@ func (h *Host) Disconnect() {
 	}
 }
 
+func (h *Host) talk() (*talk, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.active == nil {
+		return nil, ErrNoSession
+	}
+	return h.active.talk, nil
+}
+
+// Chat sends a message to whoever is in control.
+func (h *Host) Chat(text string) error {
+	t, err := h.talk()
+	if err != nil {
+		return err
+	}
+	return t.chat(text)
+}
+
+// SendFile sends a file to whoever is in control and waits until it is there.
+func (h *Host) SendFile(ctx context.Context, name string, size int64, r io.Reader) error {
+	t, err := h.talk()
+	if err != nil {
+		return err
+	}
+	return t.send(ctx, name, size, r)
+}
+
+// CancelFile stops a file going either way.
+func (h *Host) CancelFile(id int64) {
+	if t, err := h.talk(); err == nil {
+		t.cancel(id)
+	}
+}
+
 type hostSession struct {
 	h      *Host
 	from   string
@@ -280,6 +324,11 @@ type hostSession struct {
 	mon  atomic.Pointer[screen.Monitor]
 	sel  chan int
 	acks chan uint32
+	talk *talk
+
+	audioMu  sync.Mutex
+	audio    *webrtc.DataChannel
+	audioOff context.CancelFunc // set while sound is being sent
 }
 
 func (s *hostSession) setup() {
@@ -288,8 +337,10 @@ func (s *hostSession) setup() {
 	if s.h.opt.Clip != nil {
 		s.clip = clip.NewSync(s.h.opt.Clip, func(t string) { s.ctl.sendCtl(Ctl{T: CClip, S: t}) })
 	}
+	s.talk = newTalk(s.ctx, func(c Ctl) error { return s.ctl.sendCtl(c) }, s.h.opt.OnItem, s.h.opt.Dir)
 	var mu sync.Mutex
 	opened := 0
+	hasFile := false
 	s.pc.OnDataChannel(func(dc *webrtc.DataChannel) {
 		p := &pipe{dc: dc, max: maxCtl}
 		mu.Lock()
@@ -306,6 +357,17 @@ func (s *hostSession) setup() {
 			})
 		case dc.Label() == "video" && s.video == nil:
 			s.video = p
+		case dc.Label() == "file" && !hasFile:
+			hasFile = true
+			mu.Unlock()
+			s.talk.use(dc)
+			return
+		case dc.Label() == "audio":
+			mu.Unlock()
+			s.audioMu.Lock()
+			s.audio = dc
+			s.audioMu.Unlock()
+			return
 		default:
 			mu.Unlock()
 			dc.Close()
@@ -358,9 +420,73 @@ func (s *hostSession) control(b []byte) {
 		if s.clip != nil {
 			s.clip.Remote(c.S)
 		}
+	case CChat:
+		s.talk.heard(c.S)
+	case CAudio:
+		s.sound(c.I == 1)
+	case CRestart:
+		go s.restart(c.I == 1)
 	case CBye:
 		go s.end(false)
 	}
+}
+
+// sound starts or stops sending what this machine plays.
+func (s *hostSession) sound(on bool) {
+	s.audioMu.Lock()
+	defer s.audioMu.Unlock()
+	if on == (s.audioOff != nil) {
+		return
+	}
+	if !on {
+		s.audioOff()
+		s.audioOff = nil
+		return
+	}
+	dc := s.audio
+	if dc == nil || s.h.opt.Audio == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.audioOff = cancel
+	go func() {
+		var enc audio.Encoder
+		quiet := 0
+		err := s.h.opt.Audio(ctx, func(pcm []int16) {
+			quiet++
+			for _, v := range pcm {
+				if v != 0 {
+					quiet = 0
+					break
+				}
+			}
+			// Sound that is late is worthless, so none waits in a queue.
+			if quiet < 10 && ctx.Err() == nil && dc.BufferedAmount() < 16*audio.PacketSize {
+				dc.Send(enc.Encode(pcm))
+			}
+		})
+		if err != nil && ctx.Err() == nil {
+			logf("sound: %v", err)
+			s.audioMu.Lock()
+			s.audioOff = nil
+			s.audioMu.Unlock()
+			cancel()
+			s.ctl.sendCtl(Ctl{T: CAudio, S: err.Error()})
+		}
+	}()
+}
+
+func (s *hostSession) restart(force bool) {
+	if s.h.opt.Restart == nil {
+		return
+	}
+	logf("restart asked by %s", s.from)
+	c := Ctl{T: CRestart}
+	if err := s.h.opt.Restart(force); err != nil {
+		logf("restart: %v", err)
+		c.S = err.Error()
+	}
+	s.ctl.sendCtl(c)
 }
 
 func (s *hostSession) end(tell bool) {
@@ -450,6 +576,7 @@ func (s *hostSession) capture(want <-chan int, shots chan<- shot) {
 
 func (s *hostSession) run() {
 	defer s.end(false)
+	s.ctl.sendCtl(Ctl{T: CCaps, S: caps})
 	if s.clip != nil {
 		go s.clip.Run(s.ctx)
 	}

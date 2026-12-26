@@ -51,6 +51,8 @@ $('copy').title = 'Chép ID và mật khẩu để gửi cho người điều kh
 $('eye').onclick = () => { shown = !shown; render(); };
 $('regen').onclick = () => act('password', { action: 'regen' }).then(() => { shown = true; render(); });
 $('kick').onclick = () => act('disconnect');
+$('chat').onclick = () => api('chat');
+$('hide').onclick = () => api('hide');
 for (const k of ['autostart', 'restart']) {
   $(k).onchange = e => act('settings', { [k]: e.target.checked }).catch(err => { alertStatus(err.message); refresh(); });
 }
@@ -96,6 +98,7 @@ $('connect').onsubmit = async e => {
     $('tpw').value = '';
   } catch (x) { $('cerr').textContent = x.message; }
 };
+for (const t of ['dragover', 'drop']) addEventListener(t, e => e.preventDefault());
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input,output')) e.preventDefault(); });
 refresh();
 setInterval(refresh, 1000);

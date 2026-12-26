@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
 const ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/viewer\.html.*$/, 'ws/view'));
 ws.binaryType = 'arraybuffer';
-let live = false, block = false, noteTimer = 0;
+let live = false, block = false, noteTimer = 0, can = new Set();
 
 const send = o => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const input = e => { if (live) send({ t: 'in', e }); };
@@ -27,6 +27,7 @@ async function paint(buf) {
 
 ws.onmessage = m => {
   if (typeof m.data !== 'string') {
+    if (new DataView(m.data).getUint32(0) === 0xFFFFFFFF) return heard(m.data.slice(4));
     queue = queue.then(() => paint(m.data)).catch(e => console.error(e));
     return;
   }
@@ -34,8 +35,14 @@ ws.onmessage = m => {
   switch (c.t) {
     case 'state': return state(c);
     case 'mons': return monitors(c.mons || [], c.i || 0);
+    case 'window': mode = c.s; return;
     case 'cursor': canvas.style.cursor = c.s || 'default'; return;
     case 'block': block = !!c.i; note(''); return;
+    case 'caps': can = new Set((c.s || '').split(' ')); return offer();
+    case 'item': talk.item(c.item); if (!c.item.mine) showTalk(true); return;
+    case 'note': return note(c.s, 5000);
+    case 'audio': soundOn = false; showSound(); return note(c.s, 6000);
+    case 'reboot': return note(c.s || 'Máy kia sắp khởi động lại', 8000);
     case 'refuse': return note('Windows chặn thao tác này: cửa sổ đang chạy quyền quản trị', 4000);
   }
 };
@@ -50,21 +57,81 @@ function state(c) {
   if (c.peer) $('peer').textContent = c.peer;
   live = c.s === 'live';
   held.clear();
+  again = live && asked;
+  if (live) { player?.port.postMessage('reset'); } else { can.clear(); }
+  offer();
   $('veil').hidden = live;
   $('msg').textContent = c.msg || '';
   const stopped = c.s === 'error' || c.s === 'ended';
   $('choices').hidden = !stopped || ws.readyState !== 1;
   $('pw').hidden = !c.askpw;
   if (c.askpw) { $('pw').value = ''; $('pw').focus(); }
-  if (live) { block = false; note(''); canvas.focus(); }
+  if (live) { block = false; note(''); if (!$('talk').contains(document.activeElement)) canvas.focus(); }
 }
 function monitors(list, cur) {
+  const names = list.map((m, i) => (m.All ? (list.length === 3 ? 'Cả hai màn hình' : 'Tất cả màn hình') : `Màn hình ${i + 1}`)
+    + ` (${m.W}×${m.H})`);
   $('mon').hidden = list.length < 2;
-  $('mon').replaceChildren(...list.map((m, i) => new Option(`Màn hình ${i + 1} (${m.W}×${m.H})`, i, false, i === cur)));
+  $('mon').replaceChildren(...names.map((n, i) => new Option(n, i, false, i === cur)));
+  $('which').hidden = list.length < 2;
+  if (!$('dview').open || $('which').querySelectorAll('input').length !== list.length) {
+    $('which').replaceChildren($('which').firstElementChild, ...names.map((n, i) => {
+      const l = document.createElement('label'), r = document.createElement('input');
+      l.className = 'check';
+      r.type = 'radio'; r.name = 'mon'; r.value = i; r.checked = i === cur;
+      l.append(r, ' ' + n + (list[i].Primary && list.length > 1 ? ', chính' : ''));
+      return l;
+    }));
+  }
+  if (!asked) ask();
+  // The other side starts from its main monitor after a reconnection.
+  else if (again) { if (chosen !== null && chosen !== cur && chosen < list.length) send({ t: 'mon', i: chosen }); }
+  again = false;
 }
+
+// How to show the other machine: asked once, when the session starts.
+let mode = 'normal', asked = false, again = false, chosen = null;
+function ask() {
+  asked = true;
+  const d = window.devicePixelRatio;
+  $('res').textContent = ` (${Math.round(screen.width * d)}×${Math.round(screen.height * d)})`;
+  for (const r of document.getElementsByName('mode')) r.checked = r.value === mode;
+  $('dview').showModal();
+  $('dview').querySelector('.primary').focus();
+}
+$('dview').querySelector('form').onsubmit = () => {
+  const m = document.querySelector('#which input:checked');
+  if (m) pickMon(+m.value);
+  setMode(document.querySelector('[name=mode]:checked').value, true);
+};
+$('dview').addEventListener('close', () => canvas.focus());
+function pickMon(i) { chosen = i; send({ t: 'mon', i }); }
+let before = 'normal';
+function setMode(m, save) {
+  if (m !== 'full') before = m;
+  const full = m === 'full';
+  document.body.classList.toggle('full', full);
+  $('full').setAttribute('aria-pressed', full);
+  $('full').textContent = full ? 'Thoát toàn màn hình' : 'Toàn màn hình';
+  layBar();
+  send({ t: 'window', s: m, i: save ? 1 : 0 });
+}
+$('full').onclick = () => { setMode(document.body.classList.contains('full') ? before : 'full'); canvas.focus(); };
+// The toolbar can be put away, leaving a tab at the top edge. Full screen
+// always starts that way, and there the bar comes down over the picture.
+let slim = false;
+function layBar(down = false) {
+  const away = slim || document.body.classList.contains('full');
+  document.body.classList.toggle('slim', away);
+  $('pull').hidden = !away || down;
+  $('bar').classList.toggle('down', down);
+}
+$('slim').onclick = () => { if (!document.body.classList.contains('full')) slim = true; layBar(); canvas.focus(); };
+$('pull').onclick = () => { slim = false; layBar(document.body.classList.contains('full')); canvas.focus(); };
+$('stage').addEventListener('pointerdown', () => { if ($('bar').classList.contains('down')) layBar(); });
 $('again').onsubmit = e => { e.preventDefault(); send({ t: 'retry', s: $('pw').hidden ? '' : $('pw').value }); };
 $('close').onclick = $('stop').onclick = () => send({ t: 'close' });
-$('mon').onchange = e => { send({ t: 'mon', i: +e.target.value }); canvas.focus(); };
+$('mon').onchange = e => { pickMon(+e.target.value); canvas.focus(); };
 $('fit').onclick = () => {
   const on = $('stage').classList.toggle('fit');
   $('fit').textContent = on ? 'Vừa khung' : 'Kích thước thật';
@@ -72,12 +139,71 @@ $('fit').onclick = () => {
   canvas.focus();
 };
 $('combo').onchange = e => {
-  const keys = e.target.value.split(' ').filter(Boolean);
+  const pick = e.target.value, keys = pick.split(' ').filter(Boolean);
   e.target.value = '';
+  if (pick === '!reboot') { $('force').checked = false; $('dreboot').showModal(); return; }
   for (const c of keys) input({ t: 'k', c, d: true });
   for (const c of keys.reverse()) input({ t: 'k', c });
   canvas.focus();
 };
+
+// What an older VView on the other side cannot do stays switched off.
+function offer() {
+  const old = live ? 'Máy kia cần VView bản mới hơn' : '';
+  $('reboot').disabled = !can.has('reboot');
+  $('sound').disabled = !can.has('audio');
+  $('file').disabled = !can.has('file');
+  $('sound').title = can.has('audio') ? 'Nghe âm thanh đang phát trên máy kia' : old;
+  $('file').title = can.has('file') ? 'Có thể kéo thả file vào cửa sổ này' : old;
+  talk.enable(can.has('chat'));
+  if (can.has('audio') && soundOn) send({ t: 'audio', i: 1 }); // after a reconnection
+}
+for (const b of document.querySelectorAll('dialog [value=cancel]')) b.onclick = () => b.closest('dialog').close();
+$('dreboot').querySelector('form').onsubmit = () => send({ t: 'reboot', i: $('force').checked ? 1 : 0 });
+
+// Chat and files
+const talk = setupTalk({
+  root: $('talk'), note: t => note(t, 5000),
+  say: s => send({ t: 'chat', s }),
+  cancel: n => send({ t: 'cancel', n }),
+  folder: () => send({ t: 'folder' }),
+  close: () => toggleTalk(false),
+});
+function showTalk(on) {
+  $('talk').hidden = !on;
+  $('chat').setAttribute('aria-pressed', on);
+}
+function toggleTalk(on) { showTalk(on); if (on) talk.focus(); else canvas.focus(); }
+$('chat').onclick = () => toggleTalk($('talk').hidden);
+$('file').onclick = () => { showTalk(true); $('talk').querySelector('input[type=file]').click(); };
+
+// Sound
+let soundOn = false, player = null;
+function showSound() {
+  $('sound').textContent = soundOn ? 'Âm thanh: bật' : 'Âm thanh: tắt';
+  $('sound').setAttribute('aria-pressed', soundOn);
+}
+$('sound').onclick = async () => {
+  soundOn = !soundOn;
+  showSound();
+  if (soundOn && !player) {
+    try {
+      const a = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+      await a.audioWorklet.addModule('sound.js');
+      player = new AudioWorkletNode(a, 'sound', { numberOfInputs: 0, outputChannelCount: [2] });
+      player.connect(a.destination);
+    } catch (e) {
+      console.error(e);
+      soundOn = false;
+      showSound();
+      return note('Máy này không phát được âm thanh', 5000);
+    }
+  }
+  player?.port.postMessage('reset');
+  send({ t: 'audio', i: soundOn ? 1 : 0 });
+  canvas.focus();
+};
+function heard(buf) { if (soundOn) player?.port.postMessage(buf, [buf]); }
 
 // Mouse
 const at = e => {
@@ -105,12 +231,17 @@ canvas.addEventListener('wheel', e => {
   const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1.2;
   input({ t: 'w', dx: Math.round(e.deltaX * k), dy: Math.round(e.deltaY * k) });
 }, { passive: false });
-addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('contextmenu', e => { if (!e.target.closest('.talk')) e.preventDefault(); });
 
 // Keyboard
 const held = new Set();
 const typing = e => !live || (e.target !== canvas && e.target !== document.body);
 addEventListener('keydown', e => {
+  if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    if (!e.repeat && live) toggleTalk($('talk').hidden || !$('talk').contains(document.activeElement));
+    return;
+  }
   if (typing(e)) return;
   e.preventDefault();
   let c = e.code;

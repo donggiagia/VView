@@ -10,6 +10,19 @@ import (
 type Monitor struct {
 	X, Y, W, H int
 	Primary    bool
+	All        bool // every monitor at once, as one wide picture
+}
+
+// withAll adds the choice of seeing every monitor at once.
+func withAll(ms []Monitor) []Monitor {
+	if len(ms) < 2 {
+		return ms
+	}
+	x, y, r, b := ms[0].X, ms[0].Y, ms[0].X+ms[0].W, ms[0].Y+ms[0].H
+	for _, m := range ms[1:] {
+		x, y, r, b = min(x, m.X), min(y, m.Y), max(r, m.X+m.W), max(b, m.Y+m.H)
+	}
+	return append(ms, Monitor{X: x, Y: y, W: r - x, H: b - y, All: true})
 }
 
 // ErrBlocked means Windows is showing a desktop this process may not see:

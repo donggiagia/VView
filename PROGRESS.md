@@ -2,7 +2,7 @@
 
 Cập nhật cuối mỗi buổi làm việc. Không ghi mật khẩu, khóa hay dữ liệu thật của khách vào tệp này.
 
-Cập nhật lần cuối: 2026-12-26
+Cập nhật lần cuối: 2026-12-27
 
 ## Đã làm
 
@@ -16,19 +16,32 @@ Cập nhật lần cuối: 2026-12-26
   - người xem thoát ra mà máy bị điều khiển vẫn báo bận 14–18 giây, giờ còn 0,2 giây;
   - kết nối mất 5–8,5 giây, giờ còn 3,5–5,3 giây.
 
+- **Đã điều khiển được giữa hai máy thật** (bản 0.1.0).
+- **Bản 0.2.0:**
+  - chat hai chiều, F1 mở nhanh, máy bị điều khiển có cửa sổ chat riêng;
+  - gửi file hai chiều, có tiến độ, hủy được, kiểm tra file nguyên vẹn;
+  - nghe âm thanh của máy bị điều khiển, bật tắt được;
+  - khởi động lại máy từ xa, có hỏi lại;
+  - hộp thoại chọn kiểu hiển thị khi kết nối, toàn màn hình, xem một hoặc tất cả màn hình;
+  - thu gọn được thanh công cụ;
+  - thu nhỏ cửa sổ chính thì chỉ còn biểu tượng ở khay.
+- **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
+
 ## Đang kẹt
 
-Không có.
+- **Ctrl+Alt+Del:** Windows chỉ nhận phím này từ một dịch vụ chạy quyền hệ thống, nên phải làm cùng phần dịch vụ Windows. Chờ quyết định có làm ngay hay không.
 
 ## Chưa thử được
 
-- Hai máy thật ở hai mạng khác nhau. Các phép thử qua Internet đều có hai đầu trên cùng một máy.
+- Bản 0.2.0 giữa hai máy thật. Các phép thử đều có hai đầu trên cùng một máy.
+- Khởi động lại từ xa thật: mới thử tới bước gửi lệnh, chưa cho máy nào khởi động lại.
+- Xem tất cả màn hình trên máy có hai màn hình thật: mới thử với màn hình giả lập.
 - Tự chạy sau khi khởi động lại Windows thật.
 - Các máy tự nối lại với ID cũ sau khi cập nhật máy chủ trên Cloudflare (mới thử với máy chủ chạy tại chỗ).
 - Tốc độ hình: đạt khoảng 14 hình/giây khi cả hai đầu chạy trên cùng một máy, mục tiêu là 15. Cần đo lại trên hai máy.
 
 ## Bước tiếp theo
 
-1. Thử trên hai máy ở hai mạng khác nhau bằng `dist/vview.exe`.
+1. Thử bản 0.2.0 trên hai máy thật.
 2. Rút ngắn thêm thời gian kết nối: khoảng 2 giây đang mất vì TURN từ chối lần lượt từng địa chỉ mạng nội bộ.
-3. Các phần chưa làm: gửi file, chat, âm thanh, điều khiển màn hình đăng nhập và hộp thoại UAC, bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).
+3. Các phần chưa làm: dịch vụ Windows (Ctrl+Alt+Del, màn hình đăng nhập, hộp thoại UAC) và bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).

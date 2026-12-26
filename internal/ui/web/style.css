@@ -26,7 +26,7 @@ body {
 }
 h1, h2 { font-size: 17px; font-weight: 600; margin: 0; }
 p { margin: 0; }
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 button {
   padding: 6px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); cursor: pointer;
 }
@@ -89,8 +89,23 @@ dialog input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); bo
 .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--deep); color: #fff; font-size: 14px; }
 .bar b { font-family: Bahnschrift, "Segoe UI", sans-serif; font-size: 17px; margin-right: 6px; }
 .bar select, .bar button { background: var(--deeper); color: #fff; border: 1px solid #ffffff40; border-radius: 4px; padding: 4px 10px; font: inherit; }
-.bar .stop { margin-left: auto; background: var(--alarm); border-color: var(--alarm); font-weight: 600; }
-.bar .note { color: #ffd9a8; }
+.bar button[aria-pressed=true]:not(#fit) { background: #fff; color: var(--deep); }
+.bar .slim-btn { margin-left: auto; }
+.bar .stop, .chat .stop { background: var(--alarm); border-color: var(--alarm); color: #fff; font-weight: 600; }
+.bar .note { color: #ffd9a8; min-width: 0; }
+.bar { flex-wrap: wrap; }
+.pull { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 1; padding: 1px 16px 3px; font-size: 12px;
+  background: var(--deep); color: #fff; border: 1px solid #ffffff59; border-top: 0; border-radius: 0 0 6px 6px; opacity: .55; }
+.pull:hover, .pull:focus-visible { opacity: 1; }
+.viewer.slim { grid-template-rows: 1fr; }
+.slim .bar { position: fixed; inset: 0 0 auto; z-index: 2; visibility: hidden; }
+.slim .bar.down { visibility: visible; }
+/* Messages still show while the bar is away. */
+.slim .bar:not(.down) .note:not(:empty) { visibility: visible; position: fixed; top: 28px; left: 50%; transform: translateX(-50%);
+  padding: 5px 14px; border-radius: 4px; background: var(--deep); }
+fieldset { border: 0; padding: 0; margin: 4px 0; display: grid; gap: 7px; justify-items: start; }
+legend { padding: 0; margin-bottom: 6px; color: var(--quiet); font-size: 14px; }
+.work { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
 #stage { overflow: auto; display: grid; place-items: center; min-height: 0; position: relative; }
 #screen { display: block; outline: 0; touch-action: none; }
 #stage.fit { overflow: hidden; }
@@ -101,3 +116,24 @@ dialog input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); bo
 #veil input { padding: 9px 11px; border-radius: 4px; border: 1px solid #ffffff59; background: #0b2a38; color: #fff; }
 #veil .row { justify-content: center; }
 #veil button:not(.primary) { background: transparent; border-color: #ffffff59; }
+
+/* Chat and files */
+.talk { display: flex; flex-direction: column; min-height: 0; background: var(--paper); color: var(--ink); }
+.viewer .talk { width: 300px; }
+.lines { flex: 1; margin: 0; padding: 12px; list-style: none; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.lines li { max-width: 88%; padding: 7px 11px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.lines .theirs { align-self: flex-start; background: var(--mist); }
+.lines .mine { align-self: flex-end; background: var(--deep); color: #fff; }
+li.file { width: 88%; display: grid; gap: 4px; justify-items: start; }
+li.file b { font-weight: 600; }
+li.file .how { font-size: 13px; opacity: .85; font-variant-numeric: tabular-nums; }
+li.file progress { width: 100%; height: 6px; accent-color: var(--water); }
+li.file button { padding: 2px 10px; font-size: 13px; color: var(--ink); }
+.waiting { padding: 0 12px 6px; font-size: 13px; color: var(--quiet); }
+.talk form { padding: 10px 12px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.talk textarea { width: 100%; resize: none; padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--mist); }
+.talk form .row { justify-content: space-between; }
+.chat { display: grid; grid-template-rows: auto 1fr auto; background: var(--paper); }
+.chat header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--deep); color: #fff; font-size: 14px; }
+.chat .error { padding: 0 12px; }
+.chat .error:empty { display: none; }

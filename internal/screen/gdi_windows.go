@@ -98,7 +98,7 @@ var enumCB = windows.NewCallback(func(hm, _, _, _ uintptr) uintptr {
 	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
 	if r, _, _ := pGetMonitorInfo.Call(hm, uintptr(unsafe.Pointer(&mi))); r != 0 {
 		*enumTarget = append(*enumTarget, Monitor{int(mi.Monitor.L), int(mi.Monitor.T),
-			int(mi.Monitor.R - mi.Monitor.L), int(mi.Monitor.B - mi.Monitor.T), mi.Flags&1 != 0})
+			int(mi.Monitor.R - mi.Monitor.L), int(mi.Monitor.B - mi.Monitor.T), mi.Flags&1 != 0, false})
 	}
 	return 1
 })
@@ -110,7 +110,7 @@ func listMonitors() []Monitor {
 	enumTarget = &ms
 	pEnumDisplayMonitors.Call(0, 0, enumCB, 0)
 	enumTarget = nil
-	return ms
+	return withAll(ms)
 }
 
 func (g *gdi) refresh() {
