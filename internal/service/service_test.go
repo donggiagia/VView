@@ -245,3 +245,28 @@ func TestServiceWithAgent(t *testing.T) {
 		t.Error("password in the clear")
 	}
 }
+
+// The folder is closed whether it is new or was there before.
+func TestClosedFolder(t *testing.T) {
+	dir := t.TempDir() + `\data`
+	for _, made := range []string{"new", "existing"} {
+		if made == "existing" {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := closedFolder(dir); err != nil {
+			t.Fatal(made, err)
+		}
+		sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(made, err)
+		}
+		if s := sd.String(); !strings.HasPrefix(s, "D:P") || strings.Count(s, "(") != 2 || !strings.Contains(s, ";;;SY)") || !strings.Contains(s, ";;;BA)") {
+			t.Errorf("%s: %s", made, s)
+		}
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(made, err)
+		}
+	}
+}

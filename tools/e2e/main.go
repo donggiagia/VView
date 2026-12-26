@@ -123,10 +123,12 @@ func main() {
 		heard := make(chan session.Item, 1000)
 		scr := screen.NewFake(screen.Monitor{W: 1440, H: 900, Primary: true}, screen.Monitor{X: 1440, W: 1024, H: 768})
 		var h *session.Host
+		dir, err := os.MkdirTemp("", "vview-e2e") // not the real Downloads
+		check(err)
 		who := func() string { return h.Who() }
 		h = session.NewHost(session.HostOptions{Password: func() string { return a[2] }, Input: printer{},
 			NewScreen: func() (screen.Source, error) { return scr, nil }, OnChange: func(id string) { fmt.Println("control:", id, who()) },
-			Audio: tone, OnItem: func(it session.Item) { fmt.Printf("item %+v\n", it); heard <- it },
+			Audio: tone, Dir: func() (string, error) { return dir, nil }, OnItem: func(it session.Item) { fmt.Printf("item %+v\n", it); heard <- it },
 			Restart: func(force bool) error { fmt.Println("restart, force:", force); return nil }})
 		go func() {
 			for it := range heard { // answer the way a person would

@@ -26,15 +26,25 @@ Cập nhật lần cuối: 2026-12-27
   - thu gọn được thanh công cụ;
   - thu nhỏ cửa sổ chính thì chỉ còn biểu tượng ở khay.
 - **Bản 0.2.1:** hỏi lại, mặc định là Không, khi thoát app và khi ngắt hoặc đóng cửa sổ điều khiển.
+- **Bản 0.3.0:**
+  - giao diện 8 ngôn ngữ, đổi ngay khi đang dùng;
+  - tự nhớ ID và mật khẩu, bấm ô ID hiện danh sách, mật khẩu luôn che;
+  - rà soát bảo mật đường kết nối và sửa các điểm yếu, ghi trong [docs/BAO-MAT.md](docs/BAO-MAT.md);
+  - đăng nhập bằng Google, Microsoft hoặc mã gửi qua email để điều khiển: mã nguồn xong, **chưa bật** trên máy chủ thật;
+  - dịch vụ Windows tùy chọn để điều khiển màn hình đăng nhập, màn hình khóa, UAC và gửi Ctrl+Alt+Del.
 - **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
 
 ## Đang kẹt
 
-- **Ctrl+Alt+Del:** Windows chỉ nhận phím này từ một dịch vụ chạy quyền hệ thống, nên phải làm cùng phần dịch vụ Windows. Chờ quyết định có làm ngay hay không.
+- **Đăng nhập Google, Microsoft, email:** cần chủ dự án tạo OAuth client của Google, đăng ký ứng dụng Microsoft, quyết định gói Workers Paid để gửi email, và đồng ý đưa máy chủ mới lên. Cách làm ghi trong README.
+- **Dịch vụ Windows:** cần đồng ý cài lên một máy để thử với màn hình khóa và UAC thật.
 
 ## Chưa thử được
 
-- Bản 0.2.0 giữa hai máy thật. Các phép thử đều có hai đầu trên cùng một máy.
+- Dịch vụ Windows trên máy thật: cài, gỡ, màn hình khóa, UAC, màn hình đăng nhập sau khi khởi động lại, Ctrl+Alt+Del. Mới thử quy tắc quyết định, kênh nội bộ, tiến trình chụp màn hình và phiên hai nguồn hình.
+- Đăng nhập bằng tài khoản Google và Microsoft thật, và email gửi thật. Mới thử với nhà cung cấp giả và máy chủ tại chỗ.
+- Bản dịch 7 ngôn ngữ chưa có người bản ngữ đọc lại.
+- Bản 0.2.0 trở lên giữa hai máy thật. Các phép thử đều có hai đầu trên cùng một máy.
 - Khởi động lại từ xa thật: mới thử tới bước gửi lệnh, chưa cho máy nào khởi động lại.
 - Xem tất cả màn hình trên máy có hai màn hình thật: mới thử với màn hình giả lập.
 - Tự chạy sau khi khởi động lại Windows thật.
@@ -43,6 +53,8 @@ Cập nhật lần cuối: 2026-12-27
 
 ## Bước tiếp theo
 
-1. Thử bản 0.2.0 trên hai máy thật.
-2. Rút ngắn thêm thời gian kết nối: khoảng 2 giây đang mất vì TURN từ chối lần lượt từng địa chỉ mạng nội bộ.
-3. Các phần chưa làm: dịch vụ Windows (Ctrl+Alt+Del, màn hình đăng nhập, hộp thoại UAC) và bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).
+1. Cài dịch vụ lên một máy và thử với màn hình khóa, UAC, khởi động lại.
+2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
+3. Thử bản 0.3.0 trên hai máy thật.
+4. Rút ngắn thêm thời gian kết nối: khoảng 2 giây đang mất vì TURN từ chối lần lượt từng địa chỉ mạng nội bộ.
+5. Chưa làm: bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).

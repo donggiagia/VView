@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.2.1, chỉ chạy trên Windows 10/11 64-bit.
+Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.0, chỉ chạy trên Windows 10/11 64-bit.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -16,6 +16,10 @@ Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. �
 
 Mở `vview.exe` trên hai máy. App tự dùng máy chủ `vview.donggiagia.com` và hiện ID sau vài giây. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
 
+Máy đã kết nối được lưu lại cùng mật khẩu (mã hóa trên máy). Lần sau bấm vào ô **ID** để chọn từ danh sách, mật khẩu luôn được che. Bỏ chọn **Nhớ mật khẩu** nếu không muốn lưu.
+
+Đổi ngôn ngữ ở góc dưới cửa sổ chính, có hiệu lực ngay: Việt, Anh, Trung, Nhật, Hàn, Nga, Pháp, Đức.
+
 Bản tự biên dịch chưa có sẵn địa chỉ này: bấm **Máy chủ** và nhập `vview.donggiagia.com`, hoặc xem phần **Tự biên dịch**.
 
 ## Trong cửa sổ điều khiển
@@ -25,9 +29,20 @@ Khi vừa kết nối, app hỏi cách hiển thị: cửa sổ bình thường,
 - **Chat (F1):** mở khung chat bên phải. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc bấm **Chat** trên bảng đỏ. Nội dung chat không được lưu lại.
 - **Gửi file:** cả hai bên đều gửi được bằng nút **Gửi file** hoặc kéo thả file vào cửa sổ. File nhận nằm trong `Downloads\VView`, không ghi đè file cũ. Muốn gửi thư mục thì nén lại trước.
 - **Âm thanh:** nghe tiếng đang phát trên máy kia, mặc định tắt. App không thu micro. Nút này không làm máy kia im tiếng.
-- **Phím đặc biệt, Khởi động lại máy kia:** app hỏi lại trước khi làm. Sau khi khởi động lại phải có người đăng nhập Windows trên máy đó, rồi app tự nối lại trong vòng 15 phút.
+- **Phím đặc biệt, Khởi động lại máy kia:** app hỏi lại trước khi khởi động lại máy, rồi tự nối lại trong vòng 15 phút. Nếu máy đó không cài dịch vụ (phần dưới) thì phải có người đăng nhập Windows tại máy trước.
 
 Các chức năng này cần bản 0.2.0 trở lên trên cả hai máy. Nút nào máy kia chưa hỗ trợ sẽ bị mờ.
+
+## Màn hình đăng nhập, màn hình khóa và UAC
+
+Windows chỉ cho một dịch vụ hệ thống thấy các màn hình này, nên cần cài thêm **trên máy bị điều khiển**:
+
+1. Mở VView, bấm **Màn hình khóa** ở góc dưới, rồi bấm **Cài dịch vụ**.
+2. Bấm **Có** khi Windows hỏi quyền quản trị.
+
+Sau đó người điều khiển dùng được màn hình đăng nhập, màn hình khóa, hộp thoại UAC và phím **Ctrl + Alt + Del** trong mục phím đặc biệt. Cả hai máy cần bản 0.3.0. Khi cập nhật VView, vào lại chỗ này bấm **Cài lại**. Gỡ bằng nút **Gỡ dịch vụ** ở cùng chỗ.
+
+Khi đã cài, ai có ID và mật khẩu của máy cũng bấm được **Có** trong hộp thoại UAC, nên hãy đặt mật khẩu khó đoán. Chi tiết trong [tài liệu bảo mật](docs/BAO-MAT.md).
 
 ## Chạy thử trong mạng nội bộ
 
@@ -80,6 +95,19 @@ Nếu báo `access violation in the runtime`, thư viện Visual C++ trên máy 
 
 Hạn mức miễn phí theo tài liệu Cloudflare tháng 12/2026: 100.000 yêu cầu mỗi ngày và 1.000 GB chuyển tiếp mỗi tháng, sau đó 0,05 USD/GB.
 
+### Bật đăng nhập bằng Google, Microsoft hoặc email
+
+Mặc định máy chủ chưa yêu cầu đăng nhập và app không hiện phần này. Điền vào `SIGN_IN` trong `cloudflare/cloudflare.config.ts`, để trống mục không dùng, rồi đưa lên lại:
+
+| Mục | Cần chuẩn bị |
+|---|---|
+| `googleClientID` | OAuth client loại **Desktop app** trên Google Cloud Console. Thêm dòng `GOOGLE_CLIENT_SECRET=...` vào `.env.secrets`, không ghi vào mã nguồn |
+| `microsoftClientID` | Ứng dụng trên Microsoft Entra, cho tài khoản cá nhân (Hotmail, Live, Outlook), nền tảng **Mobile and desktop applications**, địa chỉ chuyển hướng `http://localhost`. Không cần khóa bí mật |
+| `mailFrom` | Địa chỉ gửi mã, thuộc tên miền đã bật Email Sending. Gửi cho người bất kỳ cần gói Workers Paid, từ 5 USD/tháng (giá tháng 12/2026) |
+| `required` | `true` để bắt buộc đăng nhập mới điều khiển được. Khi đó các bản trước 0.3.0 không điều khiển được máy khác nữa |
+
+Thử tại chỗ bằng nhà cung cấp giả: `npx cf dev --mode signin`.
+
 ## Các lựa chọn
 
 - **Mật khẩu:** mặc định là mật khẩu ngẫu nhiên, đổi mới khi mở lại app sau lần bấm **Thoát** (tắt máy hay app bị lỗi thì giữ nguyên). Bấm **Đặt mật khẩu mặc định** để dùng một mật khẩu cố định.
@@ -92,8 +120,9 @@ Khi có người điều khiển, máy bị điều khiển luôn hiện bảng 
 
 ## Giới hạn hiện tại
 
-- Chưa điều khiển được hộp thoại UAC, màn hình khóa, màn hình đăng nhập và Ctrl+Alt+Del. Phần này cần một dịch vụ Windows, làm ở giai đoạn 2.
-- Khi `vview.exe` chạy quyền thường, Windows không cho nó điều khiển cửa sổ đang chạy quyền quản trị.
+- Phần màn hình khóa, UAC và màn hình đăng nhập mới qua phép thử tự động, chưa thử trên các màn hình thật.
+- Máy không cài dịch vụ thì không điều khiển được các màn hình đó, và Windows cũng không cho VView điều khiển cửa sổ đang chạy quyền quản trị.
+- Dịch vụ chỉ phục vụ tài khoản Windows đã cài nó và màn hình thật của máy, không phục vụ phiên Remote Desktop.
 - Chưa có bản Linux.
 - App gồm hai tiến trình trông chừng nhau. Nếu cả hai bị tắt cùng một lúc thì phải mở lại bằng tay.
 - Chưa có chữ ký số nên Windows SmartScreen có thể cảnh báo khi mở lần đầu. Chỉ chạy tệp lấy từ nguồn của bạn và đối chiếu với `SHA256SUMS.txt`.
@@ -104,6 +133,7 @@ Khi có người điều khiển, máy bị điều khiển luôn hiện bảng 
 
 - Mật khẩu không gửi qua mạng và không ghi vào nhật ký. Hai máy dùng CPace để chứng minh cùng biết mật khẩu, máy chủ không đọc được hình ảnh và phím gõ.
 - Nhập sai 5 lần thì tạm khóa kết nối.
+- Mô tả đầy đủ, các điểm đã sửa và rủi ro còn lại: [docs/BAO-MAT.md](docs/BAO-MAT.md).
 - Mật khẩu lưu trên máy được mã hóa bằng DPAPI, chỉ tài khoản Windows đó mở được.
 - Thư viện CPace đang dùng (`filippo.io/cpace`) còn ở mức thử nghiệm và chưa được kiểm định độc lập. Nên thay hoặc kiểm định trước khi phát hành rộng rãi.
 
@@ -117,4 +147,4 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.2.1` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.0` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
