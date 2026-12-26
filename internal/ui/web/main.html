@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>VView</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="home">
+<main>
+  <section class="mine" aria-labelledby="h-mine">
+    <h1 id="h-mine">Cho phép điều khiển máy này</h1>
+    <p class="field">
+      <span class="label">ID</span>
+      <output id="id" class="digits">— — —</output>
+      <button type="button" id="copy" class="ghost">Chép</button>
+    </p>
+    <p class="field">
+      <span class="label">Mật khẩu</span>
+      <output id="pw" class="digits small">••••••••</output>
+      <span class="row">
+        <button type="button" id="eye" class="ghost" aria-pressed="false">Hiện</button>
+        <button type="button" id="regen" class="ghost">Tạo mới</button>
+      </span>
+    </p>
+    <button type="button" id="setpw" class="ghost wide">Đặt mật khẩu mặc định</button>
+  </section>
+
+  <form class="other" id="connect" aria-labelledby="h-other">
+    <h2 id="h-other">Điều khiển máy khác</h2>
+    <p class="field">
+      <label for="target">ID</label>
+      <input id="target" class="digits" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="15" list="known" required>
+      <datalist id="known"></datalist>
+    </p>
+    <p class="field">
+      <label for="tpw">Mật khẩu</label>
+      <input id="tpw" type="password" class="digits small" autocomplete="off" spellcheck="false">
+    </p>
+    <div class="row spread">
+      <label class="check"><input type="checkbox" id="remember"> Nhớ mật khẩu</label>
+      <button type="submit" class="primary">Kết nối</button>
+    </div>
+    <p id="cerr" class="error" role="alert"></p>
+  </form>
+</main>
+
+<div id="active" class="active" hidden>
+  <span id="activetext"></span>
+  <button type="button" id="kick">Ngắt</button>
+</div>
+
+<footer>
+  <p id="status" class="status" role="status"><i></i><span>Đang mở…</span></p>
+  <label class="check"><input type="checkbox" id="autostart"> Chạy cùng Windows</label>
+  <label class="check"><input type="checkbox" id="restart"> Tự chạy lại khi lỗi</label>
+  <nav>
+    <button type="button" id="settings" class="link">Máy chủ</button>
+    <button type="button" id="about" class="link">Giới thiệu</button>
+  </nav>
+</footer>
+
+<dialog id="dpw" aria-labelledby="dpw-h">
+  <form method="dialog">
+    <h2 id="dpw-h">Mật khẩu mặc định</h2>
+    <p>Mật khẩu này giữ nguyên cho tới khi bạn đổi. Ai biết ID và mật khẩu đều vào được máy này, nên chọn mật khẩu khó đoán.</p>
+    <label for="newpw">Mật khẩu, ít nhất 8 ký tự</label>
+    <input id="newpw" autocomplete="off" spellcheck="false">
+    <p class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" id="clearpw" class="left">Dùng lại mật khẩu ngẫu nhiên</button>
+      <button type="button" value="cancel">Hủy</button>
+      <button type="submit" class="primary">Lưu mật khẩu</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dserver" aria-labelledby="dserver-h">
+  <form method="dialog">
+    <h2 id="dserver-h">Máy chủ trung gian</h2>
+    <p>Hai máy phải dùng cùng một máy chủ thì mới tìm thấy nhau.</p>
+    <label for="server">Địa chỉ, ví dụ vview.ten-cua-ban.workers.dev</label>
+    <input id="server" autocomplete="off" spellcheck="false">
+    <p class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" value="cancel">Hủy</button>
+      <button type="submit" class="primary">Lưu địa chỉ</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dabout" aria-labelledby="dabout-h">
+  <form method="dialog">
+    <div class="brand"><img src="icon.png" alt="" width="56" height="56">
+      <div><h2 id="dabout-h">VView</h2><p id="version"></p></div></div>
+    <p>Xem và điều khiển máy tính từ xa.</p>
+    <p id="copyright" class="selectable"></p>
+    <div class="row end"><button type="submit" class="primary">Đóng</button></div>
+  </form>
+</dialog>
+<script src="main.js"></script>
+</body>
+</html>

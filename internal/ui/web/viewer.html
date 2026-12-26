@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>VView</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="viewer">
+<div class="bar">
+  <b id="peer"></b>
+  <select id="mon" aria-label="Màn hình" hidden></select>
+  <button type="button" id="fit" aria-pressed="true">Vừa khung</button>
+  <select id="combo" aria-label="Phím đặc biệt">
+    <option value="">Phím đặc biệt</option>
+    <option value="MetaLeft">Phím Windows</option>
+    <option value="AltLeft Tab">Alt + Tab</option>
+    <option value="AltLeft F4">Alt + F4</option>
+    <option value="ControlLeft ShiftLeft Escape">Ctrl + Shift + Esc</option>
+    <option value="MetaLeft KeyD">Windows + D</option>
+    <option value="MetaLeft KeyR">Windows + R</option>
+    <option value="PrintScreen">Print Screen</option>
+  </select>
+  <span id="note" class="note" role="status"></span>
+  <button type="button" id="stop" class="stop">Ngắt</button>
+</div>
+<div id="stage" class="fit">
+  <canvas id="screen" width="16" height="9" tabindex="0" aria-label="Màn hình máy kia"></canvas>
+  <div id="veil"><form id="again">
+    <p id="msg" role="status">Đang kết nối…</p>
+    <input id="pw" type="password" placeholder="Mật khẩu máy kia" autocomplete="off" hidden>
+    <div class="row" id="choices" hidden>
+      <button type="submit" class="primary">Kết nối lại</button>
+      <button type="button" id="close">Đóng</button>
+    </div>
+  </form></div>
+</div>
+<script src="viewer.js"></script>
+</body>
+</html>

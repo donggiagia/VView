@@ -1,0 +1,563 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"image"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+
+	"vview/internal/clip"
+	"vview/internal/input"
+	"vview/internal/pake"
+	"vview/internal/proto"
+	"vview/internal/relay"
+	"vview/internal/screen"
+	"vview/internal/secret"
+)
+
+// HostOptions wires a Host to the machine.
+type HostOptions struct {
+	Password  func() string
+	NewScreen func() (screen.Source, error)
+	Input     input.Sink
+	Clip      clip.Board // may be nil
+	// OnChange reports the ID now in control, or "" when nobody is.
+	OnChange func(viewerID string)
+}
+
+// Host accepts control sessions. It outlives reconnections to the server.
+type Host struct {
+	opt  HostOptions
+	lock *Lockout
+
+	mu     sync.Mutex
+	active *hostSession
+}
+
+// NewHost creates a Host.
+func NewHost(o HostOptions) *Host {
+	return &Host{opt: o, lock: NewLockout(time.Now)}
+}
+
+type pending struct {
+	inbox chan packet
+	turn  chan []proto.ICE
+	gone  context.CancelFunc
+}
+
+// Serve answers connection requests until the server connection ends.
+func (h *Host) Serve(ctx context.Context, c *relay.Client) {
+	pend := map[string]*pending{}
+	done := make(chan string, 16)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case sid := <-done:
+			delete(pend, sid)
+		case m, ok := <-c.Recv():
+			if !ok {
+				return
+			}
+			p := pend[m.SID]
+			switch m.Type {
+			case proto.TIncoming:
+				if len(pend) >= 8 {
+					c.Send(proto.Msg{Type: proto.TClose, SID: m.SID})
+					continue
+				}
+				pctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+				p = &pending{inbox: make(chan packet, 8), turn: make(chan []proto.ICE, 1), gone: cancel}
+				pend[m.SID] = p
+				go func() {
+					defer cancel()
+					h.accept(pctx, c, m, p)
+					select {
+					case done <- m.SID:
+					case <-ctx.Done():
+					}
+				}()
+			case proto.TRelay:
+				var k packet
+				if p == nil || json.Unmarshal(m.Data, &k) != nil {
+					continue
+				}
+				select {
+				case p.inbox <- k:
+				default:
+					p.gone()
+				}
+			case proto.TTurn:
+				if p != nil {
+					select {
+					case p.turn <- m.ICE:
+					default:
+					}
+				}
+			case proto.TClose:
+				if p != nil {
+					p.gone()
+				}
+			}
+		}
+	}
+}
+
+func (p *pending) next(ctx context.Context, kind string) ([]byte, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case k := <-p.inbox:
+		if k.K != kind {
+			return nil, errors.New("unexpected packet")
+		}
+		return k.D, nil
+	}
+}
+
+func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pending) {
+	send := func(k packet) error {
+		b, _ := json.Marshal(k)
+		return c.Send(proto.Msg{Type: proto.TRelay, SID: in.SID, Data: b})
+	}
+	established := false
+	defer func() {
+		if !established {
+			// Give the last packet time to arrive before the session closes.
+			time.Sleep(300 * time.Millisecond)
+			c.Send(proto.Msg{Type: proto.TClose, SID: in.SID})
+		}
+	}()
+
+	msgA, err := p.next(ctx, pkA)
+	if err != nil {
+		return
+	}
+	if ok, wait := h.lock.Begin(in.Src); !ok {
+		logf("connection from %s refused: too many wrong passwords", in.From)
+		send(packet{K: pkFail, Err: "locked", Wait: int(wait.Seconds()) + 1})
+		return
+	}
+	msgB, st, err := pake.Respond(secret.Normalize(h.opt.Password()), in.From, c.ID, msgA)
+	if err != nil || send(packet{K: pkB, D: msgB}) != nil {
+		return
+	}
+	proof, err := p.next(ctx, pkC)
+	if err != nil {
+		return
+	}
+	proof, keys, err := st.Verify(proof)
+	if err != nil {
+		logf("connection from %s refused: wrong password", in.From)
+		send(packet{K: pkFail, Err: "password"})
+		return
+	}
+	h.lock.Success(in.Src)
+	if send(packet{K: pkD, D: proof}) != nil {
+		return
+	}
+
+	// The password is proven; everything below is encrypted with it.
+	h.mu.Lock()
+	old := h.active
+	h.mu.Unlock()
+	if old != nil {
+		if old.from != in.From {
+			send(packet{K: pkFail, Err: "busy"})
+			return
+		}
+		old.end(false) // the same viewer is reconnecting
+	}
+	ice := c.ICE
+	if c.Send(proto.Msg{Type: proto.TTurn, SID: in.SID}) == nil {
+		select {
+		case t := <-p.turn:
+			if len(t) > 0 {
+				ice = t
+			}
+		case <-time.After(3 * time.Second):
+		case <-ctx.Done():
+			return
+		}
+	}
+	b, _ := json.Marshal(ice)
+	if send(packet{K: pkE, D: keys.Seal(b)}) != nil {
+		return
+	}
+	sealed, err := p.next(ctx, pkE)
+	if err != nil {
+		return
+	}
+	b, err = keys.Open(sealed)
+	var offer webrtc.SessionDescription
+	if err != nil || json.Unmarshal(b, &offer) != nil {
+		return
+	}
+	s := &hostSession{h: h, from: in.From, sel: make(chan int, 4), acks: make(chan uint32, 16)}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	if s.pc, err = newPeer(ice); err != nil {
+		return
+	}
+	s.setup()
+	if err = s.pc.SetRemoteDescription(offer); err == nil {
+		var ans webrtc.SessionDescription
+		if ans, err = s.pc.CreateAnswer(nil); err == nil {
+			if b, err = describe(s.pc, ans); err == nil {
+				err = send(packet{K: pkE, D: keys.Seal(b)})
+			}
+		}
+	}
+	if err != nil {
+		s.pc.Close()
+		return
+	}
+	select {
+	case <-s.ready:
+	case <-ctx.Done():
+		s.pc.Close()
+		return
+	}
+	h.mu.Lock()
+	if h.active != nil { // someone else got in meanwhile
+		h.mu.Unlock()
+		s.pc.Close()
+		return
+	}
+	h.active = s
+	h.mu.Unlock()
+	established = true
+	logf("session started by %s", in.From)
+	h.changed(in.From)
+	go s.run()
+}
+
+func (h *Host) changed(id string) {
+	if h.opt.OnChange != nil {
+		h.opt.OnChange(id)
+	}
+}
+
+// Active is the ID in control, or "".
+func (h *Host) Active() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.active == nil {
+		return ""
+	}
+	return h.active.from
+}
+
+// Disconnect ends the current session, telling the viewer it was on purpose.
+func (h *Host) Disconnect() {
+	h.mu.Lock()
+	s := h.active
+	h.mu.Unlock()
+	if s != nil {
+		s.end(true)
+	}
+}
+
+type hostSession struct {
+	h      *Host
+	from   string
+	pc     *webrtc.PeerConnection
+	ctl    *pipe
+	video  *pipe
+	ready  chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
+	once   sync.Once
+
+	keys *input.Tracker
+	clip *clip.Sync
+	mon  atomic.Pointer[screen.Monitor]
+	sel  chan int
+	acks chan uint32
+}
+
+func (s *hostSession) setup() {
+	s.ready = make(chan struct{})
+	s.keys = input.NewTracker(s.h.opt.Input)
+	if s.h.opt.Clip != nil {
+		s.clip = clip.NewSync(s.h.opt.Clip, func(t string) { s.ctl.sendCtl(Ctl{T: CClip, S: t}) })
+	}
+	var mu sync.Mutex
+	opened := 0
+	s.pc.OnDataChannel(func(dc *webrtc.DataChannel) {
+		p := &pipe{dc: dc, max: maxCtl}
+		mu.Lock()
+		switch {
+		case dc.Label() == "ctl" && s.ctl == nil:
+			s.ctl = p
+			dc.OnMessage(func(m webrtc.DataChannelMessage) {
+				b, err := p.add(m.Data)
+				if err != nil {
+					go s.end(false)
+				} else if b != nil {
+					s.control(b)
+				}
+			})
+		case dc.Label() == "video" && s.video == nil:
+			s.video = p
+		default:
+			mu.Unlock()
+			dc.Close()
+			return
+		}
+		mu.Unlock()
+		dc.OnOpen(func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if opened++; opened == 2 {
+				close(s.ready)
+			}
+		})
+	})
+	s.pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		switch st {
+		case webrtc.PeerConnectionStateDisconnected:
+			s.keys.ReleaseAll() // do not leave a key held while the network is out
+		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
+			go s.end(false)
+		}
+	})
+}
+
+func (s *hostSession) control(b []byte) {
+	var c Ctl
+	if json.Unmarshal(b, &c) != nil || s.ctx.Err() != nil {
+		return
+	}
+	switch c.T {
+	case CInput:
+		if m := s.mon.Load(); m != nil && c.E != nil {
+			if err := s.keys.Apply(*c.E, *m); err != nil && c.E.T != input.Move {
+				s.ctl.sendCtl(Ctl{T: CRefused})
+			}
+		}
+	case CRelease:
+		s.keys.ReleaseAll()
+	case CAck:
+		select {
+		case s.acks <- c.N:
+		default:
+		}
+	case CMonitor:
+		select {
+		case s.sel <- c.I:
+		default:
+		}
+	case CClip:
+		if s.clip != nil {
+			s.clip.Remote(c.S)
+		}
+	case CBye:
+		go s.end(false)
+	}
+}
+
+func (s *hostSession) end(tell bool) {
+	s.once.Do(func() {
+		s.cancel()
+		s.keys.ReleaseAll()
+		if tell && s.ctl != nil {
+			s.ctl.sendCtl(Ctl{T: CBye})
+			time.Sleep(300 * time.Millisecond)
+		}
+		s.pc.Close()
+		s.h.mu.Lock()
+		was := s.h.active == s
+		if was {
+			s.h.active = nil
+		}
+		s.h.mu.Unlock()
+		if was {
+			logf("session with %s ended", s.from)
+			s.h.changed("")
+		}
+	})
+}
+
+const (
+	framePause  = 40 * time.Millisecond // at most 25 pictures a second
+	blockedWait = 500 * time.Millisecond
+	settleAfter = 400 * time.Millisecond
+	maxInFlight = 3
+)
+
+// shot is one capture together with what was true at that moment.
+type shot struct {
+	img    *image.RGBA
+	err    error
+	mons   []screen.Monitor
+	cur    int
+	mon    screen.Monitor
+	cursor string
+}
+
+const keepMonitor = -1 << 30
+
+// capture takes a picture for every request; a request may first switch
+// monitor. Capturing on its own thread lets the previous picture compress
+// meanwhile.
+func (s *hostSession) capture(want <-chan int, shots chan<- shot) {
+	runtime.LockOSThread() // GDI handles belong to a thread
+	defer runtime.UnlockOSThread()
+	defer close(shots)
+	scr, err := s.h.opt.NewScreen()
+	if err != nil {
+		logf("screen capture: %v", err)
+		return
+	}
+	defer scr.Close()
+	var bufs [2]*image.RGBA // one is being compressed while the other fills
+	for i := 0; ; i ^= 1 {
+		var sel int
+		select {
+		case <-s.ctx.Done():
+			return
+		case sel = <-want:
+		}
+		if sel != keepMonitor {
+			scr.Select(sel)
+		}
+		var sh shot
+		var img *image.RGBA
+		if img, sh.err = scr.Grab(); sh.err == nil {
+			if bufs[i] == nil || bufs[i].Rect.Size() != img.Rect.Size() {
+				bufs[i] = image.NewRGBA(image.Rect(0, 0, img.Rect.Dx(), img.Rect.Dy()))
+			}
+			copy(bufs[i].Pix, img.Pix)
+			sh.img = bufs[i]
+		}
+		sh.mons = scr.Monitors()
+		sh.cur, sh.mon = scr.Current()
+		sh.cursor = scr.Cursor()
+		select {
+		case <-s.ctx.Done():
+			return
+		case shots <- sh:
+		}
+	}
+}
+
+func (s *hostSession) run() {
+	defer s.end(false)
+	if s.clip != nil {
+		go s.clip.Run(s.ctx)
+	}
+	want, shots := make(chan int, 1), make(chan shot)
+	go s.capture(want, shots)
+
+	enc := screen.NewEncoder()
+	quality := 65
+	flight := map[uint32]time.Time{}
+	var mons []screen.Monitor
+	curMon := -1
+	cursor := ""
+	blocked, asked := false, false
+	sel := keepMonitor
+	lastChange := time.Now()
+	next := time.Now()
+
+	acked := func(n uint32) {
+		t, ok := flight[n]
+		if !ok {
+			return
+		}
+		delete(flight, n)
+		switch d := time.Since(t); {
+		case d > 500*time.Millisecond:
+			quality = max(quality-10, 35)
+		case d < 200*time.Millisecond:
+			quality = min(quality+3, 70) // Refine sharpens it once still
+		}
+	}
+	ask := func() {
+		asked = true
+		next = time.Now().Add(framePause)
+		want <- sel
+		sel = keepMonitor
+	}
+
+	for {
+		var timer <-chan time.Time
+		if !asked && len(flight) < maxInFlight {
+			timer = time.After(time.Until(next))
+		}
+		var sh shot
+		select {
+		case <-s.ctx.Done():
+			return
+		case n := <-s.acks:
+			acked(n)
+			continue
+		case sel = <-s.sel:
+			s.keys.ReleaseAll()
+			continue
+		case <-timer:
+			ask()
+			continue
+		case got, ok := <-shots:
+			if !ok {
+				return
+			}
+			sh, asked = got, false
+		}
+
+		if sh.err != nil {
+			if !blocked {
+				blocked = true
+				s.keys.ReleaseAll()
+				if s.ctl.sendCtl(Ctl{T: CBlocked, I: 1}) != nil {
+					return
+				}
+			}
+			next = time.Now().Add(blockedWait)
+			continue
+		}
+		if blocked {
+			blocked = false
+			enc.Reset()
+			s.ctl.sendCtl(Ctl{T: CBlocked})
+		}
+		if sh.cur != curMon || !slices.Equal(sh.mons, mons) {
+			mons, curMon = sh.mons, sh.cur
+			s.mon.Store(&sh.mon)
+			enc.Reset()
+			if s.ctl.sendCtl(Ctl{T: CMons, Mons: mons, I: curMon}) != nil {
+				return
+			}
+		}
+		if sh.cursor != cursor {
+			cursor = sh.cursor
+			s.ctl.sendCtl(Ctl{T: CCursor, S: cursor})
+		}
+		if time.Now().After(next) && len(flight)+1 < maxInFlight {
+			ask() // running behind: capture the next picture while this one compresses
+		}
+		f, ok, err := enc.Encode(sh.img, quality)
+		if err == nil && ok {
+			lastChange = time.Now()
+		} else if err == nil && len(flight) == 0 && time.Since(lastChange) > settleAfter {
+			f, ok, err = enc.Refine()
+		}
+		if err != nil {
+			logf("encode: %v", err)
+			return
+		}
+		if ok {
+			flight[f.Seq] = time.Now()
+			if s.video.send(f.Marshal()) != nil {
+				return
+			}
+		}
+	}
+}

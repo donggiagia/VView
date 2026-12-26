@@ -1,0 +1,21 @@
+# Build output
+/dist/
+*.exe
+*.syso
+
+# Secrets
+.env*
+!.env.example
+.dev.vars*
+!.dev.vars.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local data and tools
+.wrangler/
+*.log
+*.sqlite*
+.DS_Store
+Thumbs.db

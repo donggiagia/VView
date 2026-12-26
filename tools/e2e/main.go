@@ -1,0 +1,181 @@
+// Command e2e exercises a running VView from outside.
+//
+//	e2e info  DIR                    print the ID and whether a password is set
+//	e2e host  SERVER PASSWORD        share a synthetic, moving screen
+//	e2e scroll SERVER PASSWORD       share a full-screen scroll and print pictures per second
+//	e2e viewer SERVER ID PASSWORD EXE  open EXE's viewer window directly
+//	e2e probe SERVER DIR SECONDS     control the VView using DIR and measure pictures
+//	e2e pull  SERVER ID PASSWORD SECONDS  the same for any machine
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"vview/internal/input"
+	"vview/internal/proto"
+	"vview/internal/relay"
+	"vview/internal/screen"
+	"vview/internal/secret"
+	"vview/internal/session"
+)
+
+func check(err error) {
+	if err != nil {
+		fmt.Println("ERROR:", err)
+		os.Exit(1)
+	}
+}
+
+type printer struct{}
+
+func (printer) Apply(e input.Event, _ screen.Monitor) error {
+	if e.T != input.Move {
+		fmt.Printf("input %+v\n", e)
+	}
+	return nil
+}
+
+// scroller moves a tall page of text-like marks, and takes as long per
+// picture as a real capture does.
+type scroller struct {
+	*screen.Fake
+	page *image.RGBA
+	y    int
+	n    atomic.Int64
+}
+
+func newScroller() *scroller {
+	s := &scroller{Fake: screen.NewFake(screen.Monitor{W: 1440, H: 900, Primary: true}), page: image.NewRGBA(image.Rect(0, 0, 1440, 5000))}
+	draw.Draw(s.page, s.page.Rect, image.White, image.Point{}, draw.Src)
+	rng := rand.New(rand.NewSource(1))
+	for i := 0; i < 90000; i++ {
+		x, y := rng.Intn(1430), rng.Intn(312)*16+3
+		draw.Draw(s.page, image.Rect(x, y+rng.Intn(5), x+1+rng.Intn(5), y+5+rng.Intn(5)), image.Black, image.Point{}, draw.Src)
+	}
+	return s
+}
+
+func (s *scroller) Grab() (*image.RGBA, error) {
+	time.Sleep(20 * time.Millisecond)
+	s.n.Add(1)
+	s.y = (s.y + 40) % 4000
+	img := *s.page.SubImage(image.Rect(0, s.y, 1440, s.y+900)).(*image.RGBA)
+	img.Rect = image.Rect(0, 0, 1440, 900)
+	return &img, nil
+}
+
+func main() {
+	a := os.Args[1:]
+	_, key, _ := ed25519.GenerateKey(nil)
+	ctx := context.Background()
+	switch a[0] {
+	case "info":
+		st, err := secret.Open(a[1])
+		check(err)
+		pw, def := st.Password()
+		// A fingerprint shows whether the password changed without printing it.
+		fmt.Printf("id=%s default=%v pwhash=%x\n", st.ID(), def, sha256.Sum256([]byte(pw)))
+	case "host":
+		scr := screen.NewFake(screen.Monitor{W: 1440, H: 900, Primary: true}, screen.Monitor{X: 1440, W: 1024, H: 768})
+		h := session.NewHost(session.HostOptions{Password: func() string { return a[2] }, Input: printer{},
+			NewScreen: func() (screen.Source, error) { return scr, nil }, OnChange: func(id string) { fmt.Println("control:", id) }})
+		go func() {
+			for i := 0; ; i++ {
+				x := i * 8 % 1200
+				if n, _ := scr.Current(); n == 0 {
+					scr.Fill(image.Rect(0, 400, 1440, 480), color.RGBA{240, 244, 246, 255})
+					scr.Fill(image.Rect(x, 400, x+120, 480), color.RGBA{180, 26, 26, 255})
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}()
+		c, err := relay.Dial(ctx, a[1], key, proto.RoleHost)
+		check(err)
+		fmt.Println(c.ID)
+		h.Serve(ctx, c)
+	case "scroll":
+		scr := newScroller()
+		h := session.NewHost(session.HostOptions{Password: func() string { return a[2] }, Input: printer{},
+			NewScreen: func() (screen.Source, error) { return scr, nil }})
+		c, err := relay.Dial(ctx, a[1], key, proto.RoleHost)
+		check(err)
+		fmt.Println(c.ID)
+		go func() {
+			for last := int64(0); ; time.Sleep(time.Second) {
+				if n := scr.n.Load(); n != last {
+					fmt.Println("pictures/s:", n-last)
+					last = n
+				}
+			}
+		}()
+		h.Serve(ctx, c)
+	case "viewer":
+		b, _ := json.Marshal(map[string]any{"Server": a[1], "Target": a[2], "Password": a[3], "Key": key, "Dir": filepath.Join(filepath.Dir(a[4]), "V")})
+		cmd := exec.Command(a[4], "--role=viewer")
+		in, err := cmd.StdinPipe()
+		check(err)
+		check(cmd.Start())
+		fmt.Println(cmd.Process.Pid)
+		in.Write(append(b, '\n'))
+		cmd.Wait()
+	case "probe", "pull":
+		id, pw := a[2], a[3]
+		if a[0] == "probe" {
+			st, err := secret.Open(a[2])
+			check(err)
+			id = st.ID()
+			pw, _ = st.Password()
+		}
+		secs, _ := strconv.Atoi(a[len(a)-1])
+		begin := time.Now()
+		c, err := relay.Dial(ctx, a[1], key, proto.RoleViewer)
+		check(err)
+		var n, size, bad atomic.Int64
+		var v *session.Viewer
+		up := make(chan struct{})
+		v, err = session.Connect(ctx, c, id, pw, session.ViewerOptions{
+			OnCtl: func(c session.Ctl) {
+				if c.T == session.CBlocked {
+					fmt.Println("blocked:", c.I)
+				}
+			},
+			OnFrame: func(b []byte) {
+				<-up
+				f, err := screen.ParseFrame(b)
+				if err != nil {
+					bad.Add(1)
+					return
+				}
+				for _, r := range f.Rects {
+					if _, err := jpeg.DecodeConfig(bytes.NewReader(r.JPEG)); err != nil {
+						bad.Add(1)
+					}
+				}
+				n.Add(1)
+				size.Add(int64(len(b)))
+				v.Send(session.Ctl{T: session.CAck, N: f.Seq})
+			}})
+		check(err)
+		close(up)
+		fmt.Printf("connected in %v\n", time.Since(begin).Round(time.Millisecond))
+		time.Sleep(time.Duration(secs) * time.Second)
+		fmt.Printf("pictures=%d (%.1f/s) KB=%d bad=%d\n", n.Load(), float64(n.Load())/float64(secs), size.Load()/1024, bad.Load())
+		v.Close()
+	}
+}

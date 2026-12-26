@@ -1,0 +1,101 @@
+# VView
+
+Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là giai đoạn 1, bản 0.1.0, chỉ chạy trên Windows 10/11 64-bit.
+
+(C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
+
+## Có gì trong thư mục `dist`
+
+| Tệp | Dùng để |
+|---|---|
+| `vview.exe` | App chạy trên cả hai máy. Không cần cài đặt |
+| `vview-server.exe` | Máy chủ trung gian để thử trong mạng nội bộ, giúp hai máy tìm thấy nhau |
+| `SHA256SUMS.txt` | Mã kiểm tra để biết tệp có bị sửa hay không |
+
+## Chạy thử trong mạng nội bộ
+
+1. Chọn một máy làm máy chủ, xem địa chỉ IP của nó bằng `ipconfig` (ví dụ `192.168.1.10`), rồi chạy lệnh sau với IP đó:
+
+   ```powershell
+   .\vview-server.exe -public-ip 192.168.1.10 -allow-private-peers
+   ```
+
+   Khi Windows hỏi về tường lửa, cho phép ở mạng riêng (Private). `-allow-private-peers` chỉ dùng khi thử trong mạng nội bộ, đừng dùng trên máy chủ ngoài Internet.
+
+2. Mở `vview.exe` trên hai máy. Bấm **Máy chủ**, nhập `192.168.1.10:8750`.
+3. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
+
+Dữ liệu của máy chủ nằm trong `vview-ids.json`. Giữ tệp này thì các máy giữ nguyên ID.
+
+## Máy chủ trung gian trên Cloudflare
+
+Thư mục `cloudflare` là bản máy chủ chạy trên Cloudflare Workers, để hai máy khác mạng gặp được nhau. Nó làm cùng việc với `vview-server.exe`, app dùng bản nào cũng được. Mỗi máy chủ cấp ID riêng, nên đổi máy chủ thì ID của các máy cũng đổi.
+
+Cần Node.js 22.19 trở lên. Lần đầu, chạy trong thư mục `cloudflare`:
+
+```powershell
+npm install
+```
+
+| Việc | Lệnh |
+|---|---|
+| Chạy tại chỗ ở cổng 18787 | `npx cf dev --port 18787 --host 127.0.0.1` |
+| Kiểm thử | `npm test -- --run` |
+| Kiểm tra mã nguồn | `npm run check` |
+
+Nếu báo `access violation in the runtime`, thư viện Visual C++ trên máy đã cũ. Cài bản Microsoft Visual C++ Redistributable x64 mới nhất là hết.
+
+Đưa lên Cloudflare lần đầu:
+
+1. Đăng nhập: `npx cf auth login`.
+2. Tạo khóa cho phần chuyển tiếp hình: `npx cf realtime turn keys create --name vview`. Lệnh này in ra `uid` và `secret`.
+3. Ghi hai giá trị vào tệp `.env.secrets` trong thư mục `cloudflare`, không gửi tệp này cho ai:
+
+   ```
+   TURN_KEY_ID=uid ở bước 2
+   TURN_KEY_API_TOKEN=secret ở bước 2
+   ```
+
+4. Đưa lên: `npx cf deploy --secrets-file .env.secrets`. Lệnh in ra địa chỉ dạng `vview.<tên>.workers.dev`.
+5. Trong app, bấm **Máy chủ** và nhập địa chỉ đó. Không cần gõ `https://`.
+
+Hạn mức miễn phí theo tài liệu Cloudflare tháng 12/2026: 100.000 yêu cầu mỗi ngày và 1.000 GB chuyển tiếp mỗi tháng, sau đó 0,05 USD/GB.
+
+## Các lựa chọn
+
+- **Mật khẩu:** mặc định là mật khẩu ngẫu nhiên, đổi mới khi mở lại app sau lần bấm **Thoát** (tắt máy hay app bị lỗi thì giữ nguyên). Bấm **Đặt mật khẩu mặc định** để dùng một mật khẩu cố định.
+- **Chạy cùng Windows:** app tự chạy ở khay hệ thống sau khi đăng nhập Windows. Nếu chuyển `vview.exe` sang thư mục khác, mở app một lần để cập nhật đường dẫn.
+- **Tự chạy lại khi lỗi:** app bị lỗi hoặc bị tắt đột ngột sẽ tự mở lại với ID và mật khẩu cũ.
+- **Thoát hẳn:** bấm chuột phải vào biểu tượng ở khay, chọn **Thoát**. Nút X chỉ đóng cửa sổ, máy vẫn nhận kết nối.
+- **Giới thiệu:** ở góc dưới cửa sổ chính và trong menu của biểu tượng ở khay.
+
+Khi có người điều khiển, máy bị điều khiển luôn hiện bảng đỏ ở góc màn hình kèm nút **Ngắt**.
+
+## Giới hạn của giai đoạn 1
+
+- Chưa điều khiển được hộp thoại UAC, màn hình khóa, màn hình đăng nhập và Ctrl+Alt+Del. Phần này cần một dịch vụ Windows, làm ở giai đoạn 2.
+- Khi `vview.exe` chạy quyền thường, Windows không cho nó điều khiển cửa sổ đang chạy quyền quản trị.
+- Chưa có gửi tệp, chat, âm thanh và bản Linux.
+- App gồm hai tiến trình trông chừng nhau. Nếu cả hai bị tắt cùng một lúc thì phải mở lại bằng tay.
+- Chưa có chữ ký số nên Windows SmartScreen có thể cảnh báo khi mở lần đầu. Chỉ chạy tệp lấy từ nguồn của bạn và đối chiếu với `SHA256SUMS.txt`.
+- Nếu gõ tiếng Việt bị lặp dấu, tắt Unikey ở một trong hai máy.
+- Máy cần có WebView2. Windows 11 có sẵn, Windows 10 thường đã có theo Microsoft Edge.
+
+## Bảo mật
+
+- Mật khẩu không gửi qua mạng và không ghi vào nhật ký. Hai máy dùng CPace để chứng minh cùng biết mật khẩu, máy chủ không đọc được hình ảnh và phím gõ.
+- Nhập sai 5 lần thì tạm khóa kết nối.
+- Mật khẩu lưu trên máy được mã hóa bằng DPAPI, chỉ tài khoản Windows đó mở được.
+- Thư viện CPace đang dùng (`filippo.io/cpace`) còn ở mức thử nghiệm và chưa được kiểm định độc lập. Nên thay hoặc kiểm định trước khi phát hành rộng rãi.
+
+Cấu hình và nhật ký `vview.log` nằm trong `%LOCALAPPDATA%\VView`.
+
+## Tự biên dịch
+
+Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo lại thư mục `dist`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Thêm `-Server vview.<tên>.workers.dev` để đặt sẵn địa chỉ máy chủ trong bản phát hành. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.

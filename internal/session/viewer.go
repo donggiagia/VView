@@ -1,0 +1,280 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+
+	"vview/internal/clip"
+	"vview/internal/pake"
+	"vview/internal/proto"
+	"vview/internal/relay"
+	"vview/internal/secret"
+)
+
+// ViewerOptions receives what the host sends. Callbacks run one at a time
+// per channel.
+type ViewerOptions struct {
+	OnFrame func([]byte) // a marshalled screen.Frame; must be acknowledged
+	OnCtl   func(Ctl)
+	Clip    clip.Board // may be nil
+}
+
+// Viewer is a live session controlling another machine.
+type Viewer struct {
+	pc   *webrtc.PeerConnection
+	ctl  *pipe
+	c    *relay.Client
+	done chan struct{}
+	once sync.Once
+	err  error // nil when ended on purpose
+	clip *clip.Sync
+}
+
+// Connect asks target for control. It closes c on failure or when the
+// session ends.
+func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOptions) (v *Viewer, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	defer func() {
+		if err != nil {
+			c.Close()
+			if ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
+				err = ErrNoPath
+			}
+		}
+	}()
+	if target, err = proto.ParseID(target); err != nil {
+		return nil, err
+	}
+	recv := func() (proto.Msg, error) {
+		select {
+		case <-ctx.Done():
+			return proto.Msg{}, ctx.Err()
+		case m, ok := <-c.Recv():
+			switch {
+			case !ok:
+				return m, ErrLost
+			case m.Type == proto.TError && m.Err == proto.ErrOffline:
+				return m, ErrOffline
+			case m.Type == proto.TError && m.Err == proto.ErrRate:
+				return m, ErrRate
+			case m.Type == proto.TError:
+				return m, errors.New(m.Err)
+			case m.Type == proto.TClose:
+				return m, ErrLost
+			}
+			return m, nil
+		}
+	}
+	if err = c.Send(proto.Msg{Type: proto.TConnect, Target: target}); err != nil {
+		return nil, err
+	}
+	m, err := recv()
+	if err != nil {
+		return nil, err
+	}
+	sid := m.SID
+	send := func(k packet) error {
+		b, _ := json.Marshal(k)
+		return c.Send(proto.Msg{Type: proto.TRelay, SID: sid, Data: b})
+	}
+	next := func(kind string) ([]byte, error) {
+		m, err := recv()
+		if err != nil {
+			return nil, err
+		}
+		var k packet
+		if err := json.Unmarshal(m.Data, &k); err != nil {
+			return nil, err
+		}
+		if k.K == pkFail {
+			switch k.Err {
+			case "password":
+				return nil, ErrWrongPassword
+			case "locked":
+				return nil, LockedError{time.Duration(k.Wait) * time.Second}
+			case "busy":
+				return nil, ErrBusy
+			}
+			return nil, ErrLost
+		}
+		if k.K != kind {
+			return nil, errors.New("unexpected packet")
+		}
+		return k.D, nil
+	}
+
+	st, msgA, err := pake.Start(secret.Normalize(pw), c.ID, target)
+	if err != nil {
+		return nil, err
+	}
+	if err = send(packet{K: pkA, D: msgA}); err != nil {
+		return nil, err
+	}
+	b, err := next(pkB)
+	if err != nil {
+		return nil, err
+	}
+	proof, keys, err := st.Finish(b)
+	if err != nil {
+		return nil, err
+	}
+	if err = send(packet{K: pkC, D: proof}); err != nil {
+		return nil, err
+	}
+	if b, err = next(pkD); err != nil {
+		return nil, err
+	}
+	if err = keys.CheckHost(b); err != nil {
+		return nil, ErrWrongPassword
+	}
+	open := func(dst any) error {
+		b, err := next(pkE)
+		if err != nil {
+			return err
+		}
+		if b, err = keys.Open(b); err != nil {
+			return err
+		}
+		return json.Unmarshal(b, dst)
+	}
+	var ice []proto.ICE
+	if err = open(&ice); err != nil {
+		return nil, err
+	}
+
+	v = &Viewer{c: c, done: make(chan struct{})}
+	if v.pc, err = newPeer(ice); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			v.pc.Close()
+		}
+	}()
+	ready := make(chan struct{}, 2)
+	failed := make(chan struct{})
+	var failOnce sync.Once
+	ctl, err := v.pc.CreateDataChannel("ctl", nil)
+	if err != nil {
+		return nil, err
+	}
+	vid, err := v.pc.CreateDataChannel("video", nil)
+	if err != nil {
+		return nil, err
+	}
+	v.ctl = &pipe{dc: ctl, max: maxCtl}
+	video := &pipe{dc: vid, max: maxVideo}
+	if o.Clip != nil {
+		v.clip = clip.NewSync(o.Clip, func(t string) { v.Send(Ctl{T: CClip, S: t}) })
+	}
+	for _, d := range []*webrtc.DataChannel{ctl, vid} {
+		d.OnOpen(func() { ready <- struct{}{} })
+	}
+	ctl.OnMessage(func(m webrtc.DataChannelMessage) {
+		b, err := v.ctl.add(m.Data)
+		if err != nil {
+			go v.finish(ErrLost)
+			return
+		}
+		var c Ctl
+		if b == nil || json.Unmarshal(b, &c) != nil {
+			return
+		}
+		switch c.T {
+		case CBye:
+			go v.finish(nil)
+		case CClip:
+			if v.clip != nil {
+				v.clip.Remote(c.S)
+			}
+		default:
+			o.OnCtl(c)
+		}
+	})
+	vid.OnMessage(func(m webrtc.DataChannelMessage) {
+		b, err := video.add(m.Data)
+		if err != nil {
+			go v.finish(ErrLost)
+		} else if b != nil {
+			o.OnFrame(b)
+		}
+	})
+	v.pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		if st == webrtc.PeerConnectionStateFailed || st == webrtc.PeerConnectionStateClosed {
+			failOnce.Do(func() { close(failed) })
+			go v.finish(ErrLost)
+		}
+	})
+	offer, err := v.pc.CreateOffer(nil)
+	if err != nil {
+		return nil, err
+	}
+	if b, err = describe(v.pc, offer); err != nil {
+		return nil, err
+	}
+	if err = send(packet{K: pkE, D: keys.Seal(b)}); err != nil {
+		return nil, err
+	}
+	var ans webrtc.SessionDescription
+	if err = open(&ans); err != nil {
+		return nil, err
+	}
+	if err = v.pc.SetRemoteDescription(ans); err != nil {
+		return nil, err
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-ready:
+		case <-failed:
+			return nil, ErrNoPath
+		case <-ctx.Done():
+			return nil, ErrNoPath
+		}
+	}
+	go func() { // keep the server connection drained for as long as it lives
+		for range c.Recv() {
+		}
+	}()
+	if v.clip != nil {
+		cctx, stop := context.WithCancel(context.Background())
+		go v.clip.Run(cctx)
+		go func() { <-v.done; stop() }()
+	}
+	return v, nil
+}
+
+func (v *Viewer) finish(err error) {
+	v.once.Do(func() {
+		v.err = err
+		close(v.done)
+		v.pc.Close()
+		v.c.Close()
+	})
+}
+
+// Send delivers a control message to the host.
+func (v *Viewer) Send(c Ctl) error { return v.ctl.sendCtl(c) }
+
+// Done is closed when the session ends.
+func (v *Viewer) Done() <-chan struct{} { return v.done }
+
+// Err is nil if the session was ended on purpose by either side.
+func (v *Viewer) Err() error { return v.err }
+
+// Close ends the session on purpose.
+func (v *Viewer) Close() {
+	select {
+	case <-v.done:
+		return
+	default:
+	}
+	v.Send(Ctl{T: CBye})
+	time.Sleep(200 * time.Millisecond)
+	v.finish(nil)
+}
