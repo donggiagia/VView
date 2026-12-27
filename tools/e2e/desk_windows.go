@@ -53,7 +53,9 @@ func desk(name, what string, args []string) {
 		case what == "list":
 			var r [4]int32
 			rect.Call(w, uintptr(unsafe.Pointer(&r)))
-			fmt.Printf("%q at %d,%d size %dx%d\n", title, r[0], r[1], r[2]-r[0], r[3]-r[1])
+			ex, _, _ := user.NewProc("GetWindowLongPtrW").Call(w, ^uintptr(19))
+			fmt.Printf("%q at %d,%d size %dx%d%s%s\n", title, r[0], r[1], r[2]-r[0], r[3]-r[1],
+				map[bool]string{true: " not in taskbar"}[ex&0x80 != 0], map[bool]string{true: " topmost"}[ex&8 != 0])
 		case what == "close" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF060, 0)
 			fmt.Println("closed", title)

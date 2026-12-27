@@ -40,6 +40,7 @@ Cập nhật lần cuối: 2026-12-27
 - **Bản 0.3.3:**
   - khung chat trong cửa sổ điều khiển là hộp nhỏ ở góc dưới bên phải, thu được vào mép phải, đếm tin chưa đọc;
   - không còn tự lưu file: bên nhận được hỏi có nhận không và chọn chỗ lưu, áp dụng cho cả hai chiều. Gửi từ bản cũ sang bản này cũng phải chờ đồng ý.
+- **Bản 0.3.4:** khung chat trên máy bị điều khiển cũng thu được vào mép phải, đếm tin chưa đọc, và không còn hiện ở thanh tác vụ. Nếu đang thu thì nhãn tự mất khoảng 10 giây sau khi phiên kết thúc.
 - **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
 - **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
@@ -66,6 +67,6 @@ Cập nhật lần cuối: 2026-12-27
 
 1. Cài dịch vụ lên một máy đang bật UAC, thử hộp thoại UAC và khởi động lại từ xa.
 2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
-3. Thử bản 0.3.3 trên hai máy thật, cài bằng tệp cài đặt.
+3. Thử bản 0.3.4 trên hai máy thật, cài bằng tệp cài đặt.
 4. Rút ngắn thêm thời gian kết nối: khoảng 2 giây đang mất vì TURN từ chối lần lượt từng địa chỉ mạng nội bộ.
 5. Chưa làm: bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).

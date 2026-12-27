@@ -37,7 +37,8 @@ type viewerInit struct {
 
 func webDir(dir string) string { return filepath.Join(dir, "webview") }
 
-// follow obeys the core: "show", "raise", "quit" and "lang xx". gone runs when the core dies.
+// follow obeys the core: "show", "raise", "tuck", "untuck", "ended", "quit" and
+// "lang xx". gone runs when the core dies.
 func follow(in *bufio.Reader, w *ui.Window, gone, lang func()) {
 	for {
 		line, err := in.ReadString('\n')
@@ -54,6 +55,12 @@ func follow(in *bufio.Reader, w *ui.Window, gone, lang func()) {
 			w.Show()
 		case "raise\n":
 			w.Raise()
+		case "tuck\n":
+			w.Tuck(true)
+		case "untuck\n":
+			w.Tuck(false)
+		case "ended\n":
+			w.CloseTucked()
 		case "quit\n":
 			w.Close()
 		}

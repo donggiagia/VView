@@ -207,5 +207,6 @@
 "Đang chờ máy kia đồng ý": ["Waiting for the other computer to accept", "正在等待对方同意接收", "相手の承諾を待っています", "상대방의 수락을 기다리는 중", "Ожидание согласия другой стороны", "En attente de l’accord de l’autre ordinateur", "Warten auf Zustimmung der Gegenseite"],
 "Đang chờ bạn đồng ý": ["Waiting for you to accept", "正在等待您同意接收", "あなたの承諾を待っています", "수락을 기다리는 중", "Ожидание вашего согласия", "En attente de votre accord", "Warten auf Ihre Zustimmung"],
 "Thu khung chat vào mép phải": ["Tuck the chat away at the right edge", "将聊天框收到右侧边缘", "チャットを右端にしまう", "채팅 창을 오른쪽 가장자리로 접기", "Свернуть чат к правому краю", "Réduire la discussion sur le bord droit", "Chat an den rechten Rand einklappen"],
-"Mở khung chat (F1)": ["Open the chat (F1)", "打开聊天框 (F1)", "チャットを開く (F1)", "채팅 창 열기 (F1)", "Открыть чат (F1)", "Ouvrir la discussion (F1)", "Chat öffnen (F1)"]
+"Mở khung chat (F1)": ["Open the chat (F1)", "打开聊天框 (F1)", "チャットを開く (F1)", "채팅 창 열기 (F1)", "Открыть чат (F1)", "Ouvrir la discussion (F1)", "Chat öffnen (F1)"],
+"Mở khung chat": ["Open the chat", "打开聊天框", "チャットを開く", "채팅 창 열기", "Открыть чат", "Ouvrir la discussion", "Chat öffnen"]
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"time"
 
 	"vview/internal/i18n"
 	"vview/internal/proto"
@@ -48,9 +49,21 @@ func (c *core) talkChanged(id string) {
 	if id != "" && id != c.talk.with {
 		c.talk.with, c.talk.items = id, nil
 	}
-	if id == "" && !c.talk.win.alive() {
-		c.talk.items = nil
+	if id != "" {
+		return
 	}
+	if !c.talk.win.alive() {
+		c.talk.items = nil
+		return
+	}
+	// A tab alone says nothing about the end, so it goes, but not when the
+	// other machine only lost the connection for a moment.
+	win := c.talk.win
+	time.AfterFunc(10*time.Second, func() {
+		if c.host.Active() == "" {
+			win.tell("ended")
+		}
+	})
 }
 
 // openChat shows the chat window. quiet leaves the keyboard where it is: the
@@ -98,6 +111,12 @@ func (c *core) talkAPI() {
 			return map[string]int{"v": in.V}, nil
 		}
 		return talkState{c.talk.v, proto.FormatID(c.talk.with), active, append([]session.Item{}, c.talk.items...), i18n.Current()}, nil
+	})
+	ui.JSON(c.local, "/api/tuck", func(in struct{ Away bool }) (any, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.talk.win.tell(map[bool]string{true: "tuck", false: "untuck"}[in.Away])
+		return nil, nil
 	})
 	ui.JSON(c.local, "/api/say", func(in struct{ Text string }) (any, error) { return nil, c.host.Chat(in.Text) })
 	ui.JSON(c.local, "/api/cancel", func(in struct{ ID int64 }) (any, error) { c.host.CancelFile(in.ID); return nil, nil })

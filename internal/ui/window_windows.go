@@ -19,7 +19,11 @@ var (
 	pSystemParameters = user32.NewProc("SystemParametersInfoW")
 )
 
-const wmClose = 0x10
+const (
+	wmClose    = 0x10
+	exStyle    = ^uintptr(19) // GWL_EXSTYLE
+	toolWindow = 0x80         // WS_EX_TOOLWINDOW: no button in the taskbar
+)
 
 type rect struct{ L, T, R, B int32 }
 
@@ -31,6 +35,7 @@ var (
 	pSetDpiCtx           = user32.NewProc("SetProcessDpiAwarenessContext")
 	pGetDpiForSystem     = user32.NewProc("GetDpiForSystem")
 	pGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
+	pGetWindowRect       = user32.NewProc("GetWindowRect")
 	pGetWindowLong       = user32.NewProc("GetWindowLongPtrW")
 	pSetWindowLong       = user32.NewProc("SetWindowLongPtrW")
 	pGetPlacement        = user32.NewProc("GetWindowPlacement")
@@ -120,6 +125,11 @@ func (w *Window) SetMode(mode string) {
 type Window struct {
 	v     webview2.WebView
 	place [11]uint32 // where it was before it covered the screen
+
+	corner bool
+	tucked bool // put away at the right edge
+	open   rect // where it was before that
+	least  [2]int
 }
 
 // WindowOptions describes a window. Sizes are in CSS pixels.
@@ -128,7 +138,7 @@ type WindowOptions struct {
 	W, H                int
 	Fixed               bool // cannot be resized
 	ToTray              bool // minimizing closes it; the tray icon remains
-	Corner              bool // sits at the lower right
+	Corner              bool // sits at the lower right, above other windows and not in the taskbar
 	Quiet               bool // appears without taking the keyboard
 }
 
@@ -151,6 +161,8 @@ var onCreate = windows.NewCallback(func(code, w, l uintptr) uintptr {
 		cs := **(***createStruct)(unsafe.Pointer(&l))
 		if creating.move && cs.parent == 0 && cs.cx > 200 {
 			cs.x, cs.y = creating.x, creating.y
+			// Before it is ever shown, or the taskbar would get a button.
+			pSetWindowLong.Call(w, exStyle, toolWindow)
 		}
 	case 5: // HCBT_ACTIVATE
 		if creating.quiet {
@@ -217,11 +229,18 @@ func NewWindow(o WindowOptions) (*Window, error) {
 	if v == nil {
 		return nil, ErrNoWebView
 	}
-	w := &Window{v: v}
+	w := &Window{v: v, corner: o.Corner}
 	if o.Fixed {
 		v.SetSize(pw, ph, webview2.HintFixed)
 	} else {
-		v.SetSize(min(o.W, 480)*d/96, 320*d/96, webview2.HintMin)
+		w.least = [2]int{min(o.W, 480) * d / 96, 320 * d / 96}
+		v.SetSize(w.least[0], w.least[1], webview2.HintMin)
+	}
+	if o.Corner {
+		h := uintptr(v.Window())
+		pSetWindowLong.Call(h, exStyle, toolWindow)
+		w.frame(true)
+		pSetWindowPos.Call(h, ^uintptr(0), 0, 0, 0, 0, 0x33) // topmost; NOSIZE|NOMOVE|NOACTIVATE|FRAMECHANGED
 	}
 	if o.ToTray {
 		pSetSubclass.Call(uintptr(v.Window()), toTray, 1, 0)
@@ -242,6 +261,7 @@ func (w *Window) Close() { w.v.Destroy() }
 // Show brings the window to the front, from any goroutine.
 func (w *Window) Show() {
 	h := uintptr(w.v.Window())
+	w.Tuck(false)
 	if r, _, _ := pIsIconic.Call(h); r != 0 {
 		pShowWindow.Call(h, 9) // SW_RESTORE
 	}
@@ -251,6 +271,9 @@ func (w *Window) Show() {
 // Raise puts the window above the others without taking the keyboard, which
 // may be in use by someone typing from the other machine.
 func (w *Window) Raise() {
+	if w.corner {
+		return // always above, unless put away on purpose
+	}
 	h := uintptr(w.v.Window())
 	if r, _, _ := pIsIconic.Call(h); r != 0 {
 		pShowWindow.Call(h, 4) // SW_SHOWNOACTIVATE
@@ -258,6 +281,61 @@ func (w *Window) Raise() {
 	for _, after := range []uintptr{^uintptr(0), ^uintptr(1)} { // topmost, then ordinary again
 		pSetWindowPos.Call(h, after, 0, 0, 0, 0, 0x13) // NOSIZE|NOMOVE|NOACTIVATE
 	}
+}
+
+// Tuck puts a corner window away, leaving a tab at the right edge of the
+// screen, or brings it back. The page follows by its width. Any goroutine.
+func (w *Window) Tuck(away bool) {
+	if !w.corner {
+		return
+	}
+	w.v.Dispatch(func() {
+		if away == w.tucked {
+			return
+		}
+		w.tucked = away
+		h, d := uintptr(w.v.Window()), int32(dpi())
+		mon, _, _ := pMonitorFromWindow.Call(h, 2) // nearest
+		mi := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+		pGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
+		work, r := mi.work, w.open
+		if away {
+			pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&w.open)))
+			w.v.SetSize(0, 0, webview2.HintMin)
+			wd, ht := 28*d/96, 92*d/96
+			y := (work.T + work.B - ht) / 2
+			r = rect{work.R - wd, y, work.R, y + ht}
+		} else {
+			w.v.SetSize(w.least[0], w.least[1], webview2.HintMin)
+			// The screen may have become smaller meanwhile.
+			dx, dy := min(0, work.R-r.R), min(0, work.B-r.B)
+			r = rect{r.L + dx, r.T + dy, r.R + dx, r.B + dy}
+		}
+		w.frame(!away)
+		pSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.R-r.L), uintptr(r.B-r.T), 0x30) // topmost; NOACTIVATE|FRAMECHANGED
+	})
+}
+
+// frame gives a corner window its title bar, without the buttons that need a
+// taskbar, or takes it away.
+func (w *Window) frame(on bool) {
+	const style, framed, boxes = ^uintptr(15), 0x00CF0000, 0x00030000
+	h := uintptr(w.v.Window())
+	cur, _, _ := pGetWindowLong.Call(h, style)
+	cur &^= framed
+	if on {
+		cur |= framed &^ boxes
+	}
+	pSetWindowLong.Call(h, style, cur)
+}
+
+// CloseTucked closes the window if only its tab is left.
+func (w *Window) CloseTucked() {
+	w.v.Dispatch(func() {
+		if w.tucked {
+			w.Close()
+		}
+	})
 }
 
 // Ask puts a question, already translated, and reports whether the answer was

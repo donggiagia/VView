@@ -197,6 +197,21 @@ async function host() {
   await c.js("talk.add([new File([new Uint8Array(3000000)],'biên bản.pdf'), new File([],'rỗng.txt')])");
   await c.until('files sent', "document.querySelectorAll('.mine.file[data-state=ok]').length===2");
   await c.shot('h1-chat');
+  const line = () => desk('list').split('\n').find(l => l.startsWith('"VView – Chat"')) || 'gone';
+  const before = line();
+  check('chat is above others and not in the taskbar', before.includes('not in taskbar topmost'), before);
+  await c.click('#tuck');
+  await c.until('chat tucks away to a tab', 'innerWidth<80');
+  await sleep(200);
+  const w = line().match(/at (\d+),\d+ size (\d+)x(\d+)/).slice(1).map(Number);
+  check('the tab touches the right edge', w[0] + w[1] === await c.js('Math.round(screen.width*devicePixelRatio)') && w[1] < 60 && w[2] < 160, line());
+  await c.js("(()=>{count(0);seen.clear();v=-1;return refresh()})()"); // as if all had just come
+  await c.until('news is counted', "document.getElementById('unread').textContent==='2'");
+  await c.shot('h1-tab');
+  await c.click('#tab');
+  await c.until('the tab opens it', "innerWidth>80 && document.getElementById('unread').hidden && document.activeElement.tagName==='TEXTAREA'");
+  await sleep(200);
+  check('back where it was', line() === before, line());
   // The main window went away when control began. Someone here opens it again.
   const pages = async () => (await fetch(`http://127.0.0.1:${port}/json`)).text();
   check('main window put away', !(await pages()).includes('main.html'));
@@ -210,6 +225,7 @@ async function host() {
   await c.click('#kick');
   await c.until('session ended', "document.getElementById('with').textContent.includes('kết thúc')");
   await c.until('chat is off', "document.querySelector('textarea').disabled");
+  await c.click('#tuck');
   await m.until('red bar gone', "document.getElementById('active').hidden");
   await m.click('#about');
   check('websites', await m.js("document.getElementById('sites').textContent==='www.donggiagia.com | www.vietit.com.vn' && document.activeElement.type==='submit'"));
@@ -222,6 +238,8 @@ async function host() {
   check('quit asks, No chosen', await m.js("document.activeElement.textContent==='Không'"));
   await m.click('#dquit .primary');
   check('No keeps VView running', await m.js("api('state').then(s=>s.online && !document.getElementById('dquit').open)"));
+  for (let i = 0; i < 60 && line() !== 'gone'; i++) await sleep(200);
+  check('the tab goes away after the session', line() === 'gone', line());
   await m.click('#hide');
 }
 

@@ -20,6 +20,24 @@ const talk = setupTalk({
   cancel: id => tell('cancel', { id }),
   folder: id => tell('folder', { id }),
 });
+// VView makes this window a narrow tab at the edge of the screen; the page
+// goes by its width.
+const small = matchMedia('(max-width: 80px)'), seen = new Set();
+let unread = 0, mine = false;
+function count(n) {
+  unread = n;
+  $('unread').hidden = !n;
+  $('unread').textContent = n;
+}
+small.onchange = () => {
+  if (small.matches) return;
+  count(0);
+  talk.latest();
+  if (mine) talk.focus(); // opened here, not by VView
+  mine = false;
+};
+$('tuck').onclick = () => tell('tuck', { away: true });
+$('tab').onclick = () => { mine = true; tell('tuck', { away: false }); };
 let who = '';
 async function refresh() {
   try {
@@ -28,7 +46,12 @@ async function refresh() {
     v = s.v;
     if (s.lang !== lang) { setLang(s.lang); talk.clear(); }
     if (s.with !== who) { talk.clear(); who = s.with; }
-    for (const it of s.items) talk.item(it);
+    for (const it of s.items) {
+      talk.item(it);
+      if (it.mine || seen.has(it.id) || (it.state && it.state !== 'run' && it.state !== 'ok')) continue;
+      seen.add(it.id);
+      if (small.matches) count(unread + 1);
+    }
     talk.enable(s.active);
     $('kick').hidden = !s.active;
     $('with').textContent = s.active ? t('Máy {0} đang điều khiển máy này', s.with) : t('Phiên điều khiển đã kết thúc');
