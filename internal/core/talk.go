@@ -2,13 +2,9 @@ package core
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log"
-	"os"
-	"os/exec"
 
-	"vview/internal/files"
 	"vview/internal/i18n"
 	"vview/internal/proto"
 	"vview/internal/session"
@@ -24,23 +20,6 @@ type talk struct {
 	v     int // changes with every change
 }
 
-// openFolder shows received files in Explorer.
-func openFolder() error {
-	dir, err := files.Folder()
-	if err == nil {
-		err = os.MkdirAll(dir, 0o755)
-	}
-	if err != nil {
-		return errors.New("Không mở được thư mục nhận file")
-	}
-	c := exec.Command("explorer.exe", dir)
-	if err := c.Start(); err != nil {
-		return err
-	}
-	go c.Wait()
-	return nil
-}
-
 // said is called for every message and every step of a file.
 func (c *core) said(it session.Item) {
 	c.mu.Lock()
@@ -48,12 +27,16 @@ func (c *core) said(it session.Item) {
 	c.talk.v++
 	for i := range c.talk.items {
 		if c.talk.items[i].ID == it.ID {
+			agreed := c.talk.items[i].State == session.FileAsking && it.State == session.FileMoving
 			c.talk.items[i] = it
+			if agreed && !it.Mine {
+				go c.openChat(true)
+			}
 			return
 		}
 	}
 	c.talk.items = append(c.talk.items, it)
-	if !it.Mine {
+	if !it.Mine && it.Name == "" { // about a file there is a question first
 		go c.openChat(true)
 	}
 }
@@ -118,7 +101,16 @@ func (c *core) talkAPI() {
 	})
 	ui.JSON(c.local, "/api/say", func(in struct{ Text string }) (any, error) { return nil, c.host.Chat(in.Text) })
 	ui.JSON(c.local, "/api/cancel", func(in struct{ ID int64 }) (any, error) { c.host.CancelFile(in.ID); return nil, nil })
-	ui.JSON(c.local, "/api/folder", func(struct{}) (any, error) { return nil, openFolder() })
+	ui.JSON(c.local, "/api/folder", func(in struct{ ID int64 }) (any, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, it := range c.talk.items {
+			if it.ID == in.ID {
+				return nil, reveal(it.Path)
+			}
+		}
+		return nil, reveal("")
+	})
 	ui.JSON(c.local, "/api/chat", func(struct{}) (any, error) { c.openChat(false); return nil, nil })
 	ui.Upload(c.local, "/api/upload", func(ctx context.Context, name string, size int64, r io.Reader) error {
 		return c.host.SendFile(ctx, name, size, r)

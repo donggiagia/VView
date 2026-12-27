@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"math/rand"
@@ -206,6 +207,94 @@ func TestStoppingFiles(t *testing.T) {
 		t.Fatalf("session ended: %v", err)
 	}
 	wait(t, "nothing left behind", func() bool { l, _ := os.ReadDir(r.dir); return len(l) == 0 })
+}
+
+// Nothing is taken without the user agreeing, and an offer can be withdrawn.
+func TestAskingAboutFiles(t *testing.T) {
+	r, v := start(t)
+	ctx := context.Background()
+	asked, answer, gone := make(chan Item, 10), make(chan Answer), make(chan struct{}, 10)
+	r.host.opt.Save = nil // read when a session starts
+	v.Close()
+	wait(t, "end", func() bool { return r.host.Active() == "" })
+	r.host.opt.Save = func(ctx context.Context, it Item) Answer {
+		asked <- it
+		select {
+		case a := <-answer:
+			return a
+		case <-ctx.Done():
+			gone <- struct{}{}
+			return Answer{}
+		}
+	}
+	v, err := r.connect(key(), pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	send := func(name string) { go func() { result <- v.SendFile(ctx, name, 3, strings.NewReader("abc")) }() }
+	empty := func() {
+		t.Helper()
+		if l, _ := os.ReadDir(r.dir); len(l) != 0 {
+			t.Fatalf("folder holds %v", l)
+		}
+	}
+
+	send("một.txt")
+	if it := <-asked; it.Name != "một.txt" || it.Size != 3 || it.State != FileAsking {
+		t.Fatalf("asked about %+v", it)
+	}
+	wait(t, "sender waits", func() bool { return v.items.last().State == FileAsking })
+	empty()
+	answer <- Answer{}
+	if err := <-result; err == nil || err.Error() != errDeclined.Error() {
+		t.Fatalf("declined, sender got %v", err)
+	}
+	empty()
+
+	send("hai.txt")
+	<-asked
+	v.CancelFile(v.items.last().ID)
+	if err := <-result; err != errStopped {
+		t.Fatal(err)
+	}
+	<-gone
+
+	// Bytes sent without waiting for the answer are not taken either.
+	send("ba.txt")
+	<-asked
+	v.talk.mu.Lock()
+	n := v.talk.out.n
+	v.talk.mu.Unlock()
+	v.talk.dc.Send(append(binary.BigEndian.AppendUint32([]byte{chunkData}, n), "abc"...))
+	if err := <-result; err == nil || err.Error() != errDamaged.Error() {
+		t.Fatalf("pushed: %v", err)
+	}
+	<-gone
+	empty()
+
+	other := t.TempDir()
+	send("bốn.txt")
+	<-asked
+	answer <- Answer{Path: filepath.Join(other, "tên khác.txt"), Rest: true}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	same(t, filepath.Join(other, "tên khác.txt"), []byte("abc"))
+	if it := r.items.last(); it.Path != filepath.Join(other, "tên khác.txt") {
+		t.Errorf("shown as %+v", it)
+	}
+	for _, want := range []string{"năm.txt", "năm (2).txt"} {
+		send("năm.txt")
+		if err := <-result; err != nil {
+			t.Fatal(err)
+		}
+		same(t, filepath.Join(other, want), []byte("abc"))
+	}
+	if len(asked) != 0 {
+		t.Error("asked again")
+	}
+	empty()
 }
 
 func TestSoundOnAndOff(t *testing.T) {

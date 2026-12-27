@@ -21,6 +21,7 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
   };
   const stateText = it => ({
     wait: t('Đang chờ'),
+    ask: it.mine ? t('Đang chờ máy kia đồng ý') : t('Đang chờ bạn đồng ý'),
     run: t('{0}% của {1}', it.size ? Math.floor(it.done / it.size * 100) : 0, size(it.size)),
     ok: it.mine ? t('Đã gửi, {0}', size(it.size)) : t('Đã nhận, {0}', size(it.size)),
     stop: t('Đã hủy'),
@@ -29,7 +30,7 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
 
   function fill(row, it) {
     if (!it.state) { row.textContent = it.text; return; }
-    const moving = it.state === 'run' || it.state === 'wait';
+    const moving = ['run', 'wait', 'ask'].includes(it.state);
     if (row.dataset.state !== it.state) {
       row.dataset.state = it.state;
       row.replaceChildren(el('b', '', it.name), el('span', 'how'));
@@ -43,7 +44,7 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
       } else if (it.state === 'ok' && !it.mine) {
         const b = el('button', '', t('Mở thư mục'));
         b.type = 'button';
-        b.onclick = folder;
+        b.onclick = () => folder(it.id);
         row.append(b);
       }
     }
@@ -116,6 +117,7 @@ function setupTalk({ root, say, cancel, folder, note, close }) {
   return {
     item, add,
     focus: () => box.focus(),
+    latest: () => { list.scrollTop = list.scrollHeight; },
     relabel() { for (const row of rows.values()) { delete row.dataset.state; fill(row, row.it); } count(); },
     clear() { rows.clear(); list.replaceChildren(); },
     enable(v) {

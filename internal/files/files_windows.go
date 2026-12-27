@@ -7,16 +7,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Folder is where received files go.
+// Folder is where the user is first offered to put a received file.
 func Folder() (string, error) {
 	if d := os.Getenv("VVIEW_FILES_DIR"); d != "" {
 		return d, nil
 	}
-	d, err := windows.KnownFolderPath(windows.FOLDERID_Downloads, 0)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(d, "VView"), nil
+	return windows.KnownFolderPath(windows.FOLDERID_Downloads, 0)
 }
 
 // Free is the space left for files in dir, which need not exist yet.

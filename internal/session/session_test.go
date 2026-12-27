@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -101,7 +102,7 @@ func newRigWith(t *testing.T, o server.Options) *rig {
 	r := &rig{t: t, url: url, sink: &sink{}, clip: &board{}, dir: t.TempDir(), items: newItems(), forced: make(chan bool, 1),
 		screen: screen.NewFake(screen.Monitor{W: 640, H: 480, Primary: true}, screen.Monitor{X: 640, W: 320, H: 200})}
 	r.host = NewHost(HostOptions{Password: func() string { return pass }, Input: r.sink, Clip: r.clip,
-		OnItem: r.items.add, Dir: func() (string, error) { return r.dir, nil }, Audio: fakeSound,
+		OnItem: r.items.add, Save: into(&r.dir), Audio: fakeSound,
 		Restart:   func(force bool) error { r.forced <- force; return nil },
 		NewScreen: func() (screen.Source, error) { return r.screen, nil }})
 	c, err := relay.Dial(context.Background(), r.url, key(), proto.RoleHost)
@@ -114,6 +115,11 @@ func newRigWith(t *testing.T, o server.Options) *rig {
 	go r.host.Serve(ctx, c)
 	t.Cleanup(func() { r.host.Disconnect(); cancel(); c.Close() })
 	return r
+}
+
+// into takes every file, putting it in a folder.
+func into(dir *string) func(context.Context, Item) Answer {
+	return func(_ context.Context, it Item) Answer { return Answer{Path: filepath.Join(*dir, it.Name)} }
 }
 
 func (r *rig) trace(m proto.Msg) { r.mu.Lock(); r.wire = append(r.wire, m); r.mu.Unlock() }
@@ -141,7 +147,7 @@ func (r *rig) connect(k ed25519.PrivateKey, pw string) (*view, error) {
 	w := &view{clip: &board{}, block: -1, dir: r.t.TempDir(), items: newItems()}
 	ready := make(chan struct{})
 	v, err := Connect(context.Background(), c, r.id, pw, ViewerOptions{Clip: w.clip,
-		OnItem: w.items.add, Dir: func() (string, error) { return w.dir, nil },
+		OnItem: w.items.add, Save: into(&w.dir),
 		OnAudio: func(b []byte) { w.mu.Lock(); w.sound = append(w.sound, b); w.mu.Unlock() },
 		OnFrame: func(b []byte) {
 			<-ready

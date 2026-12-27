@@ -64,6 +64,15 @@ async function open(page) {
   return { cmd, js, until, click, key, shot, attach, errors, type: text => cmd('Input.insertText', { text }), close: () => ws.close() };
 }
 
+// The question about a file is a window of its own, answered through "e2e desk".
+const desk = (...a) => require('child_process').execFileSync(process.env.E2E, ['desk', process.env.DESK, ...a]).toString();
+const seen = what => desk('list').split('\n').some(l => what.test(l));
+async function appears(what) {
+  for (let i = 0; i < 50; i++, await sleep(100)) if (seen(what)) { await sleep(800); return true; } // it ignores hasty answers
+  return false;
+}
+const question = /^"VView" /, saveAs = /^"Lưu file/;
+
 async function viewer() {
   const p = await open('viewer.html');
   await p.until('connected', "document.getElementById('veil').hidden");
@@ -100,12 +109,35 @@ async function viewer() {
   check('F1 opens chat', await p.js("!document.getElementById('talk').hidden && document.activeElement.tagName==='TEXTAREA'"));
   await p.type('ping');
   await p.key('Enter', 'Enter', 13);
-  await p.until('answer and file arrive', "[...document.querySelectorAll('.theirs')].map(e=>e.textContent).join('|').includes('pong') && !!document.querySelector('.theirs.file[data-state=ok]')");
+  await p.until('answer arrives', "[...document.querySelectorAll('.theirs')].map(e=>e.textContent).join('|').includes('pong')");
+  check('asked about the file', await appears(question));
+  await p.until('waits for the user', "!!document.querySelector('.theirs.file[data-state=ask]')");
+  desk('shot', 'VView', dir + '/v5-question.png');
+  desk('press', '100');
+  check('asked where to put it', await appears(saveAs));
+  desk('shot', 'Lưu file vào đâu?', dir + '/v5-place.png');
+  desk('save');
+  await p.until('file arrives', "!!document.querySelector('.theirs.file[data-state=ok]')");
+  check('file is where it was put', fs.readFileSync(process.env.VFILES + '/từ máy kia.txt', 'utf8') === 'hello');
   const f = `${dir}/ảnh gửi đi.bin`;
   fs.writeFileSync(f, Buffer.alloc(5 << 20, 7));
   await p.attach([f]);
   await p.until('file sent', "!!document.querySelector('.mine.file[data-state=ok]')");
   await p.shot('v2-chat');
+  check('chat is a small panel', await p.js("(()=>{const r=document.getElementById('talk').getBoundingClientRect(),s=document.getElementById('stage');return r.height<=380 && r.width<=270 && s.clientWidth===innerWidth})()"));
+  await p.click('#tuck');
+  check('chat tucks away to a tab', await p.js("document.getElementById('talk').hidden && !document.getElementById('tab').hidden"));
+  await p.js("send({t:'chat',s:'ping'})");
+  await p.until('news is counted, not shown', "document.getElementById('talk').hidden && document.getElementById('unread').textContent==='1'");
+  await p.shot('v2-tab');
+  check('asked again', await appears(question));
+  desk('press', '2');
+  await p.until('declined', "document.querySelectorAll('.theirs.file[data-state=fail]').length===1");
+  check('a refusal is not news', await p.js("document.getElementById('unread').textContent==='1'"));
+  await p.click('#tab');
+  check('the tab opens it', await p.js("!document.getElementById('talk').hidden && document.getElementById('tab').hidden"));
+  check('at the latest line', await p.js("(()=>{const l=document.querySelector('.lines');return l.scrollHeight-l.scrollTop-l.clientHeight<2})()"));
+  await p.shot('v2-chat2');
   await p.click('#sound');
   check('sound on', await p.js("document.getElementById('sound').getAttribute('aria-pressed')==='true'"));
   await sleep(1500);
@@ -150,6 +182,12 @@ async function viewer() {
 }
 
 async function host() {
+  const asked = await appears(question);
+  check('asked about the file', asked);
+  desk('shot', 'VView', dir + '/h5-question.png');
+  desk('press', '100');
+  check('asked where to put it', await appears(saveAs));
+  desk('save');
   const c = await open('chat.html');
   await c.until('message and file shown', "[...document.querySelectorAll('.theirs')].some(e=>e.textContent.includes('Chào anh')) && !!document.querySelector('.theirs.file[data-state=ok]')");
   await c.click('textarea');

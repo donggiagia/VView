@@ -68,7 +68,7 @@ var (
 )
 
 // Names that are the same everywhere.
-var same = regexp.MustCompile(`^(VView|VView – Chat|ID|— — —|[•]+|Alt \+ .*|Ctrl \+ Alt \+ Del|Windows \+ .|Print Screen|Website:|×)$`)
+var same = regexp.MustCompile(`^(VView|VView – Chat|ID|— — —|[•]+|Alt \+ .*|Ctrl \+ Alt \+ Del|Windows \+ .|Print Screen|Website:|×|»)$`)
 
 // TestCoverage looks for text that would stay Vietnamese in other languages,
 // and for translations nothing uses.

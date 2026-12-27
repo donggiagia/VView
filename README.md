@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.2, chỉ chạy trên Windows 10/11 64-bit.
+Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.3, chỉ chạy trên Windows 10/11 64-bit.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -39,8 +39,8 @@ Nếu dùng bản không cài: chép `vview.exe` mới vào một thư mục kh�
 
 Khi vừa kết nối, app hỏi cách hiển thị: cửa sổ bình thường, phóng to hoặc toàn màn hình. Nếu máy kia có nhiều màn hình thì chọn xem từng màn hình hay tất cả cùng lúc. Đổi lại lúc nào cũng được trên thanh công cụ. Bấm **Thu gọn** để ẩn thanh này cho hình rộng hơn, bấm **Thanh công cụ** ở mép trên để hiện lại. Khi toàn màn hình, thanh luôn thu gọn sẵn.
 
-- **Chat (F1):** mở khung chat bên phải. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc chọn **Chat và gửi file** trong menu của biểu tượng ở khay. Nội dung chat không được lưu lại.
-- **Gửi file:** cả hai bên đều gửi được bằng nút **Gửi file** hoặc kéo thả file vào cửa sổ. File nhận nằm trong `Downloads\VView`, không ghi đè file cũ. Muốn gửi thư mục thì nén lại trước.
+- **Chat (F1):** mở khung chat nhỏ ở góc dưới bên phải. Bấm **»** để thu vào mép phải, chỉ còn nhãn **Chat** kèm số tin chưa đọc; bấm nhãn đó để mở lại. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc chọn **Chat và gửi file** trong menu của biểu tượng ở khay. Nội dung chat không được lưu lại.
+- **Gửi file:** cả hai bên đều gửi được bằng nút **Gửi file** hoặc kéo thả file vào cửa sổ. Bên nhận luôn được hỏi có nhận không, và nếu nhận thì chọn chỗ lưu. Khi có nhiều file, chọn **Không hỏi lại với các file gửi tiếp trong phiên này** để các file sau vào cùng thư mục. Không trả lời thì file không được lưu. Nếu không có ai ngồi ở máy kia, người điều khiển tự bấm nhận trên màn hình của máy đó. Muốn gửi thư mục thì nén lại trước.
 - **Âm thanh:** nghe tiếng đang phát trên máy kia, mặc định tắt. App không thu micro. Nút này không làm máy kia im tiếng.
 - **Phím đặc biệt, Khởi động lại máy kia:** app hỏi lại trước khi khởi động lại máy, rồi tự nối lại trong vòng 15 phút. Nếu máy đó không cài dịch vụ (phần dưới) thì phải có người đăng nhập Windows tại máy trước.
 
@@ -166,4 +166,4 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.2` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.3` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.

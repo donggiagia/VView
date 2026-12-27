@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -61,10 +64,61 @@ func desk(name, what string, args []string) {
 				post.Call(w, 0x111, map[string]uintptr{"yes": 6, "no": 7}[what], 0)
 				fmt.Println("answered", what)
 			}
+		case what == "press" || what == "save": // answer the question about a file, then the file dialog
+			c := make([]uint16, 20)
+			user.NewProc("GetClassNameW").Call(w, uintptr(unsafe.Pointer(&c[0])), 20)
+			if windows.UTF16ToString(c) != "#32770" {
+				break
+			}
+			if what == "press" && title == "VView" {
+				n, _ := strconv.Atoi(args[0])
+				if len(args) > 1 { // tick the box first
+					post.Call(w, 0x471, 1, 0) // TDM_CLICK_VERIFICATION
+				}
+				post.Call(w, 0x466, uintptr(n), 0) // TDM_CLICK_BUTTON
+				fmt.Println("pressed", n)
+			}
+			if what == "save" && title != "VView" {
+				post.Call(w, 0x111, 1, 0)
+				fmt.Println("saved in", title)
+			}
+		case what == "shot" && title == args[0]:
+			check(picture(w, args[1]))
 		case what == "minimize" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF020, 0)
 			fmt.Println("minimized", title)
 		}
 		return 1
 	}), 0)
+}
+
+// picture saves what a window looks like, which works where nothing is shown.
+func picture(w uintptr, file string) error {
+	user, gdi := windows.NewLazySystemDLL("user32.dll"), windows.NewLazySystemDLL("gdi32.dll")
+	var r [4]int32
+	user.NewProc("GetWindowRect").Call(w, uintptr(unsafe.Pointer(&r)))
+	wd, ht := int(r[2]-r[0]), int(r[3]-r[1])
+	dc, _, _ := user.NewProc("GetDC").Call(0)
+	mem, _, _ := gdi.NewProc("CreateCompatibleDC").Call(dc)
+	bmp, _, _ := gdi.NewProc("CreateCompatibleBitmap").Call(dc, uintptr(wd), uintptr(ht))
+	gdi.NewProc("SelectObject").Call(mem, bmp)
+	user.NewProc("PrintWindow").Call(w, mem, 2)
+	head := struct {
+		size          uint32
+		w, h          int32
+		planes, bits  uint16
+		compress, len uint32
+		rest          [4]uint32
+	}{size: 40, w: int32(wd), h: int32(-ht), planes: 1, bits: 32}
+	img := image.NewRGBA(image.Rect(0, 0, wd, ht))
+	gdi.NewProc("GetDIBits").Call(mem, bmp, 0, uintptr(ht), uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(unsafe.Pointer(&head)), 0)
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+2], img.Pix[i+3] = img.Pix[i+2], img.Pix[i], 255
+	}
+	f, err := os.Create(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, img)
 }

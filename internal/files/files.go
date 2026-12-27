@@ -60,13 +60,15 @@ func split(name string) (stem, ext string) {
 
 // Incoming is a file being received. It gets its real name only once whole.
 type Incoming struct {
-	f    *os.File
-	dir  string
-	name string
+	f       *os.File
+	path    string
+	replace bool
 }
 
-// Create starts a file in dir, making the folder if needed.
-func Create(dir, name string) (*Incoming, error) {
+// Create starts a file that will be at path, making the folder if needed.
+// Without replace, a file already there stays and this one gets a number.
+func Create(path string, replace bool) (*Incoming, error) {
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -74,7 +76,7 @@ func Create(dir, name string) (*Incoming, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Incoming{f: f, dir: dir, name: CleanName(name)}, nil
+	return &Incoming{f: f, path: path, replace: replace}, nil
 }
 
 func (in *Incoming) Write(b []byte) (int, error) { return in.f.Write(b) }
@@ -85,19 +87,26 @@ func (in *Incoming) Abort() {
 	os.Remove(in.f.Name())
 }
 
-// Commit gives the file its name, or that name with a number if it is taken,
-// and returns the path. It never replaces a file.
+// Commit gives the file its name, or that name with a number if it is taken
+// and may not be replaced, and returns the path.
 func (in *Incoming) Commit() (string, error) {
 	if err := in.f.Close(); err != nil {
 		os.Remove(in.f.Name())
 		return "", err
 	}
 	markFromElsewhere(in.f.Name())
-	stem, ext := split(in.name)
+	if in.replace {
+		if err := os.Rename(in.f.Name(), in.path); err != nil {
+			os.Remove(in.f.Name())
+			return "", err
+		}
+		return in.path, nil
+	}
+	stem, ext := split(filepath.Base(in.path))
 	for n := 1; n < 10000; n++ {
-		path := filepath.Join(in.dir, in.name)
+		path := in.path
 		if n > 1 {
-			path = filepath.Join(in.dir, fmt.Sprintf("%s (%d)%s", stem, n, ext))
+			path = filepath.Join(filepath.Dir(in.path), fmt.Sprintf("%s (%d)%s", stem, n, ext))
 		}
 		// Taking the name first keeps two transfers from choosing the same.
 		hold, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)

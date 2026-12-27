@@ -37,6 +37,10 @@ Cập nhật lần cuối: 2026-12-27
   - khi bị điều khiển, cửa sổ chính tự thu xuống khay; bỏ bảng đỏ, thay bằng chấm đỏ trên biểu tượng khay, dòng chữ khi rê chuột và thông báo của Windows; **Ngắt** và **Chat** chuyển vào menu của biểu tượng;
   - tệp cài đặt `VView-Setup-0.3.2.exe` tạo biểu tượng ngoài desktop và trong menu Start, gỡ được từ Settings; chính là `vview.exe` mang tên khác. Đã thử cài đè lên 0.1.0 đang chạy, cài lại và gỡ, trong thư mục riêng;
   - thêm hai website vào mục Giới thiệu.
+- **Bản 0.3.3:**
+  - khung chat trong cửa sổ điều khiển là hộp nhỏ ở góc dưới bên phải, thu được vào mép phải, đếm tin chưa đọc;
+  - không còn tự lưu file: bên nhận được hỏi có nhận không và chọn chỗ lưu, áp dụng cho cả hai chiều. Gửi từ bản cũ sang bản này cũng phải chờ đồng ý.
+- **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
 - **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
 
@@ -52,7 +56,6 @@ Cập nhật lần cuối: 2026-12-27
 - Nhìn thấy thông báo của Windows khi bị điều khiển: lệnh gửi không báo lỗi, nhưng máy phát triển đang tắt thông báo nên chưa thấy tận mắt. Menu và chấm đỏ của biểu tượng khay cũng chưa được bấm thử.
 - Tệp cài đặt với desktop thật của người dùng.
 - Bản dịch 7 ngôn ngữ chưa có người bản ngữ đọc lại.
-- Bản 0.2.0 trở lên giữa hai máy thật. Các phép thử đều có hai đầu trên cùng một máy.
 - Khởi động lại từ xa thật: mới thử tới bước gửi lệnh, chưa cho máy nào khởi động lại.
 - Xem tất cả màn hình trên máy có hai màn hình thật: mới thử với màn hình giả lập.
 - Tự chạy sau khi khởi động lại Windows thật.
@@ -63,6 +66,6 @@ Cập nhật lần cuối: 2026-12-27
 
 1. Cài dịch vụ lên một máy đang bật UAC, thử hộp thoại UAC và khởi động lại từ xa.
 2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
-3. Thử bản 0.3.2 trên hai máy thật, cài bằng tệp cài đặt.
+3. Thử bản 0.3.3 trên hai máy thật, cài bằng tệp cài đặt.
 4. Rút ngắn thêm thời gian kết nối: khoảng 2 giây đang mất vì TURN từ chối lần lượt từng địa chỉ mạng nội bộ.
 5. Chưa làm: bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).

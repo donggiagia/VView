@@ -42,7 +42,7 @@ ws.onmessage = m => {
     case 'cursor': canvas.style.cursor = /^[a-z-]+$/.test(c.s) ? c.s : 'default'; return;
     case 'block': block = !!c.i; note(''); return;
     case 'caps': can = new Set((c.s || '').split(' ')); return offer();
-    case 'item': talk.item(c.item); if (!c.item.mine) showTalk(true); return;
+    case 'item': talk.item(c.item); arrived(c.item); return;
     case 'note': return note(tr(c.s), 5000);
     case 'audio': soundOn = false; showSound(); return note(tr(c.s), 6000);
     case 'sas': return note(tr(c.s), 6000);
@@ -79,6 +79,7 @@ function state(c) {
   if (live) { player?.port.postMessage('reset'); } else { can.clear(); }
   offer();
   $('veil').hidden = live;
+  showTalk(!$('talk').hidden);
   $('msg').textContent = tr(c.msg);
   const stopped = c.s === 'error' || c.s === 'ended';
   $('choices').hidden = !stopped || ws.readyState !== 1;
@@ -207,14 +208,34 @@ const talk = setupTalk({
   root: $('talk'), note: text => note(text, 5000),
   say: s => send({ t: 'chat', s }),
   cancel: n => send({ t: 'cancel', n }),
-  folder: () => send({ t: 'folder' }),
+  folder: n => send({ t: 'folder', n }),
   close: () => toggleTalk(false),
 });
+// The panel lies over the picture and can be put away, leaving a tab at the
+// right edge. Once put away by hand it stays there and only counts.
+let tucked = false, unread = 0;
+const seen = new Set();
 function showTalk(on) {
+  const opened = on && $('talk').hidden;
   $('talk').hidden = !on;
+  if (opened) talk.latest(); // nothing scrolls while hidden
   $('chat').setAttribute('aria-pressed', on);
+  if (on) { tucked = false; unread = 0; }
+  $('tab').hidden = on || !live;
+  $('unread').hidden = !unread;
+  $('unread').textContent = unread;
 }
-function toggleTalk(on) { showTalk(on); if (on) talk.focus(); else canvas.focus(); }
+function arrived(it) {
+  // About a file there is a question first, and a refused one is no news.
+  if (it.mine || seen.has(it.id) || (it.state && it.state !== 'run' && it.state !== 'ok')) return;
+  seen.add(it.id);
+  if (!$('talk').hidden) return;
+  if (tucked) unread++;
+  showTalk(!tucked);
+}
+function toggleTalk(on) { tucked = !on; showTalk(on); if (on) talk.focus(); else canvas.focus(); }
+$('tuck').onclick = () => toggleTalk(false);
+$('tab').onclick = () => toggleTalk(true);
 $('chat').onclick = () => toggleTalk($('talk').hidden);
 $('file').onclick = () => { showTalk(true); $('talk').querySelector('input[type=file]').click(); };
 

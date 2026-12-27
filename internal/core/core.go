@@ -94,6 +94,13 @@ func Run(opt Options) error {
 		Audio:     audio.Capture,
 		Restart:   restart,
 		OnItem:    c.said,
+		Save: func(ctx context.Context, it session.Item) session.Answer {
+			from := proto.FormatID(c.host.Active())
+			if email := c.host.Who(); email != "" {
+				from += " (" + email + ")"
+			}
+			return askSave(ctx, opt.Dir, from, it)
+		},
 		OnChange: func(id string) {
 			c.talkChanged(id)
 			c.linkChanged()

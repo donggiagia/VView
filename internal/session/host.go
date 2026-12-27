@@ -36,8 +36,9 @@ type HostOptions struct {
 	Restart func(force bool) error
 	// OnItem reports chat and files. It must not call the Host.
 	OnItem func(Item)
-	// Dir says where received files go; nil means Downloads.
-	Dir func() (string, error)
+	// Save asks the user about a file the other machine offers. The context
+	// ends if the offer is withdrawn. Without Save no file is taken.
+	Save func(ctx context.Context, it Item) Answer
 	// ScreenOnly leaves out chat, files, sound and the clipboard: the host is
 	// a service, which must not do such things on a stranger's behalf.
 	ScreenOnly bool
@@ -419,7 +420,7 @@ func (s *hostSession) setup() {
 	if s.h.opt.Clip != nil {
 		s.clip = clip.NewSync(s.h.opt.Clip, func(t string) { s.ctl.sendCtl(Ctl{T: CClip, S: t}) })
 	}
-	s.talk = newTalk(s.ctx, func(c Ctl) error { return s.ctl.sendCtl(c) }, s.h.opt.OnItem, s.h.opt.Dir)
+	s.talk = newTalk(s.ctx, func(c Ctl) error { return s.ctl.sendCtl(c) }, s.h.opt.OnItem, s.h.opt.Save)
 	var mu sync.Mutex
 	opened := 0
 	hasFile := false

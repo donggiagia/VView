@@ -110,6 +110,13 @@ func tone(ctx context.Context, out func([]int16)) error {
 	}
 }
 
+// into takes every file, putting it in a folder.
+func into(dir string) func(context.Context, session.Item) session.Answer {
+	return func(_ context.Context, it session.Item) session.Answer {
+		return session.Answer{Path: filepath.Join(dir, it.Name)}
+	}
+}
+
 func main() {
 	a := os.Args[1:]
 	_, key, _ := ed25519.GenerateKey(nil)
@@ -130,7 +137,7 @@ func main() {
 		who := func() string { return h.Who() }
 		h = session.NewHost(session.HostOptions{Password: func() string { return a[2] }, Input: printer{},
 			NewScreen: func() (screen.Source, error) { return scr, nil }, OnChange: func(id string) { fmt.Println("control:", id, who()) },
-			Audio: tone, Dir: func() (string, error) { return dir, nil }, OnItem: func(it session.Item) { fmt.Printf("item %+v\n", it); heard <- it },
+			Audio: tone, Save: into(dir), OnItem: func(it session.Item) { fmt.Printf("item %+v\n", it); heard <- it },
 			Restart: func(force bool) error { fmt.Println("restart, force:", force); return nil }})
 		go func() {
 			for it := range heard { // answer the way a person would
@@ -186,7 +193,7 @@ func main() {
 		c, err := relay.Dial(ctx, a[1], key, proto.RoleViewer)
 		check(err)
 		v, err := session.Connect(ctx, c, st.ID(), pw, session.ViewerOptions{
-			OnFrame: func([]byte) {}, OnCtl: func(session.Ctl) {}, Dir: func() (string, error) { return a[3], nil },
+			OnFrame: func([]byte) {}, OnCtl: func(session.Ctl) {}, Save: into(a[3]),
 			OnItem: func(it session.Item) { fmt.Printf("item %+v\n", it) }})
 		check(err)
 		fmt.Println("connected")

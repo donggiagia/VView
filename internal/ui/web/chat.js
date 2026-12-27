@@ -18,7 +18,7 @@ const talk = setupTalk({
   root: $('talk'), note,
   say: text => tell('say', { text }).then(refresh),
   cancel: id => tell('cancel', { id }),
-  folder: () => tell('folder'),
+  folder: id => tell('folder', { id }),
 });
 let who = '';
 async function refresh() {

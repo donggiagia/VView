@@ -35,7 +35,7 @@ func TestCleanName(t *testing.T) {
 
 func put(t *testing.T, dir, name, text string) string {
 	t.Helper()
-	in, err := Create(dir, name)
+	in, err := Create(filepath.Join(dir, name), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func put(t *testing.T, dir, name, text string) string {
 	return p
 }
 
-func TestNeverReplaces(t *testing.T) {
+func TestReplacesOnlyWhenAsked(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "new", "folder")
 	for i, want := range []string{"a.txt", "a (2).txt", "a (3).txt"} {
 		p := put(t, dir, "a.txt", want)
@@ -59,6 +59,17 @@ func TestNeverReplaces(t *testing.T) {
 	if string(b) != "a.txt" {
 		t.Fatalf("first file changed: %q", b)
 	}
+	in, err := Create(filepath.Join(dir, "a.txt"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Write([]byte("mới"))
+	if p, err := in.Commit(); err != nil || filepath.Base(p) != "a.txt" {
+		t.Fatal(p, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "mới" {
+		t.Fatalf("not replaced when asked to: %q", b)
+	}
 	if z, err := os.ReadFile(filepath.Join(dir, "a.txt:Zone.Identifier")); err != nil || !strings.Contains(string(z), "ZoneId=3") {
 		t.Errorf("not marked as coming from elsewhere: %v", err)
 	}
@@ -66,7 +77,7 @@ func TestNeverReplaces(t *testing.T) {
 
 func TestAbortLeavesNothing(t *testing.T) {
 	dir := t.TempDir()
-	in, err := Create(dir, "a.txt")
+	in, err := Create(filepath.Join(dir, "a.txt"), false)
 	if err != nil {
 		t.Fatal(err)
 	}

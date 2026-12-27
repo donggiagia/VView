@@ -109,14 +109,15 @@ type viewer struct {
 
 	mu     sync.Mutex
 	live   *session.Both
-	reboot bool      // the other machine is restarting
-	asked  time.Time // when the page was told to ask about closing
+	reboot bool             // the other machine is restarting
+	asked  time.Time        // when the page was told to ask about closing
+	files  map[int64]string // received, by item
 }
 
 // RunViewer is the process of one remote-control window.
 func RunViewer() error {
 	in := bufio.NewReader(os.Stdin)
-	v := &viewer{retry: make(chan string, 1)}
+	v := &viewer{retry: make(chan string, 1), files: map[int64]string{}}
 	if err := readInit(in, &v.viewerInit); err != nil {
 		return err
 	}
@@ -237,7 +238,10 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 				s.ShareClipboard(c.I == 1)
 			}
 		case "folder":
-			if err := openFolder(); err != nil {
+			v.mu.Lock()
+			path := v.files[int64(c.N)]
+			v.mu.Unlock()
+			if err := reveal(path); err != nil {
 				v.tell(session.Ctl{T: "note", S: err.Error()})
 			}
 		case session.CChat:
@@ -281,7 +285,17 @@ func (v *viewer) connect() (*session.Both, error) {
 			}
 			v.tell(c)
 		},
-		OnItem: func(it session.Item) { v.tell(map[string]any{"t": "item", "item": it}) },
+		OnItem: func(it session.Item) {
+			if it.Path != "" {
+				v.mu.Lock()
+				v.files[it.ID] = it.Path
+				v.mu.Unlock()
+			}
+			v.tell(map[string]any{"t": "item", "item": it})
+		},
+		Save: func(ctx context.Context, it session.Item) session.Answer {
+			return askSave(ctx, v.Dir, proto.FormatID(v.Target), it)
+		},
 		OnAudio: func(b []byte) { // told from a picture by a number no picture has
 			v.page.Write(v.ctx, websocket.MessageBinary, append([]byte{255, 255, 255, 255}, b...))
 		},

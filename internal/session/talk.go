@@ -28,11 +28,20 @@ type Item struct {
 	Done  int64  `json:"done"`
 	State string `json:"state,omitempty"` // of a file
 	Err   string `json:"err,omitempty"`
+	Path  string `json:"-"` // of a file received
+}
+
+// Answer is what the user decided about a file. Without a Path it is refused.
+type Answer struct {
+	Path    string
+	Replace bool // the file at Path may be overwritten
+	Rest    bool // do the same with the files that follow, in the same folder
 }
 
 // States of a file.
 const (
 	FileWaiting = "wait"
+	FileAsking  = "ask" // the receiving user has yet to agree
 	FileMoving  = "run"
 	FileDone    = "ok"
 	FileFailed  = "fail"
@@ -50,6 +59,7 @@ var (
 	errStopped    = errors.New("Đã hủy")
 	errNoSpace    = errors.New("Máy nhận không đủ chỗ trống")
 	errCannotSave = errors.New("Máy nhận không lưu được file")
+	errDeclined   = errors.New("Người nhận không nhận file")
 	errDamaged    = errors.New("File bị hỏng trên đường truyền")
 	errRead       = errors.New("Không đọc được file")
 )
@@ -93,7 +103,7 @@ type talk struct {
 	ctx  context.Context
 	say  func(Ctl) error
 	on   func(Item)
-	dir  func() (string, error)
+	save func(context.Context, Item) Answer
 	turn chan struct{} // held by the file being sent
 	open chan struct{} // closed once the channel works
 	room chan struct{}
@@ -107,6 +117,7 @@ type talk struct {
 	inMu sync.Mutex
 	in   *arriving
 	got  []time.Time // when the latest files began
+	rest *Answer     // what to do without asking
 }
 
 type outgoing struct {
@@ -117,19 +128,20 @@ type outgoing struct {
 type arriving struct {
 	n     uint32
 	item  Item
-	f     *files.Incoming
+	ask   context.CancelFunc // while the user is being asked
+	f     *files.Incoming    // once agreed to
 	sum   hash.Hash
 	shown time.Time
 }
 
-func newTalk(ctx context.Context, say func(Ctl) error, on func(Item), dir func() (string, error)) *talk {
+func newTalk(ctx context.Context, say func(Ctl) error, on func(Item), save func(context.Context, Item) Answer) *talk {
 	if on == nil {
 		on = func(Item) {}
 	}
-	if dir == nil {
-		dir = files.Folder
+	if save == nil {
+		save = func(context.Context, Item) Answer { return Answer{} }
 	}
-	t := &talk{ctx: ctx, say: say, on: on, dir: dir, turn: make(chan struct{}, 1), open: make(chan struct{}),
+	t := &talk{ctx: ctx, say: say, on: on, save: save, turn: make(chan struct{}, 1), open: make(chan struct{}),
 		room: make(chan struct{}, 1), stop: map[int64]context.CancelCauseFunc{}}
 	context.AfterFunc(ctx, func() {
 		t.inMu.Lock()
@@ -265,6 +277,8 @@ func (t *talk) send(ctx context.Context, name string, size int64, r io.Reader) (
 	if err = t.put(fileMsg{T: fmOffer, N: o.n, Name: it.Name, Size: size}); err != nil {
 		return ErrLost
 	}
+	it.State = FileAsking
+	t.on(it)
 	if err = answer(fmYes); err != nil {
 		return err
 	}
@@ -403,28 +417,58 @@ func (t *talk) offered(m fileMsg) {
 		return
 	}
 	in := &arriving{n: m.N, sum: sha256.New(), shown: time.Now(),
-		item: Item{ID: lastItem.Add(1), Name: files.CleanName(m.Name), Size: m.Size, State: FileMoving}}
+		item: Item{ID: lastItem.Add(1), Name: files.CleanName(m.Name), Size: m.Size, State: FileAsking}}
 	t.in = in
 	t.got = append(t.got, in.shown)
-	dir, err := t.dir()
-	if err == nil {
-		if free, e := files.Free(dir); e == nil && free-(100<<20) < m.Size {
-			t.refuse(errNoSpace)
-			return
+	if t.rest != nil {
+		a := Answer{}
+		if t.rest.Path != "" {
+			a.Path = filepath.Join(filepath.Dir(t.rest.Path), in.item.Name)
 		}
-		in.f, err = files.Create(dir, m.Name)
+		t.answered(in, a)
+		return
 	}
-	if err != nil {
+	ctx, cancel := context.WithCancel(t.ctx)
+	in.ask = cancel
+	t.on(in.item)
+	go func() {
+		defer cancel()
+		a := t.save(ctx, in.item)
+		t.inMu.Lock()
+		defer t.inMu.Unlock()
+		if t.in != in {
+			return // withdrawn meanwhile
+		}
+		if a.Rest {
+			t.rest = &a
+		}
+		t.answered(in, a)
+	}()
+}
+
+// answered goes on once it is known what the user wants. inMu is held.
+func (t *talk) answered(in *arriving, a Answer) {
+	if a.Path == "" {
+		t.refuse(errDeclined)
+		return
+	}
+	if free, err := files.Free(filepath.Dir(a.Path)); err == nil && free-(100<<20) < in.item.Size {
+		t.refuse(errNoSpace)
+		return
+	}
+	var err error
+	if in.f, err = files.Create(a.Path, a.Replace); err != nil {
 		logf("receive a file: %v", err)
 		t.refuse(errCannotSave)
 		return
 	}
+	in.item.State = FileMoving
 	t.on(in.item)
-	t.put(fileMsg{T: fmYes, N: m.N})
+	t.put(fileMsg{T: fmYes, N: in.n})
 }
 
 func (t *talk) store(in *arriving, b []byte) {
-	if in.item.Done+int64(len(b)) > in.item.Size {
+	if in.f == nil || in.item.Done+int64(len(b)) > in.item.Size {
 		t.refuse(errDamaged)
 		return
 	}
@@ -442,7 +486,7 @@ func (t *talk) store(in *arriving, b []byte) {
 }
 
 func (t *talk) finish(in *arriving, sum []byte) {
-	if in.item.Done != in.item.Size || string(sum) != string(in.sum.Sum(nil)) {
+	if in.f == nil || in.item.Done != in.item.Size || string(sum) != string(in.sum.Sum(nil)) {
 		t.refuse(errDamaged)
 		return
 	}
@@ -454,7 +498,7 @@ func (t *talk) finish(in *arriving, sum []byte) {
 		return
 	}
 	t.in = nil
-	in.item.State, in.item.Name = FileDone, filepath.Base(path)
+	in.item.State, in.item.Name, in.item.Path = FileDone, filepath.Base(path), path
 	t.on(in.item)
 	t.put(fileMsg{T: fmGot, N: in.n})
 }
@@ -471,6 +515,9 @@ func (t *talk) drop(state string, why error) {
 		return
 	}
 	t.in = nil
+	if in.ask != nil {
+		in.ask()
+	}
 	if in.f != nil {
 		in.f.Abort()
 	}

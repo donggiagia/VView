@@ -115,6 +115,8 @@ func main() {
 		err = runCore(dir, *hidden, *restarted)
 	case "window":
 		err = core.RunWindow()
+	case "save":
+		err = core.RunSave()
 	case "viewer":
 		err = core.RunViewer()
 	default:

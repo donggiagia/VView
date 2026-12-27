@@ -45,6 +45,7 @@
   </form></div>
 </div>
 <aside class="talk" id="talk" aria-label="Chat và gửi file" hidden>
+    <header><span>Chat và gửi file</span><button type="button" id="tuck" title="Thu khung chat vào mép phải" aria-label="Thu khung chat vào mép phải">»</button></header>
     <ol class="lines" aria-live="polite" aria-label="Nội dung chat"></ol>
     <p class="waiting" hidden></p>
     <form>
@@ -56,6 +57,7 @@
       </div>
     </form>
 </aside>
+<button type="button" id="tab" class="tab" title="Mở khung chat (F1)" aria-controls="talk" hidden><span>Chat</span><b id="unread" hidden></b></button>
 </div>
 <dialog id="dview" aria-labelledby="dview-h">
   <form method="dialog">

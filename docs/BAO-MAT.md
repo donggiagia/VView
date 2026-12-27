@@ -23,7 +23,7 @@ Tài liệu này mô tả bản 0.3.0. Đây là kết quả tự rà soát, ch�
 | Mật khẩu mặc định quá dễ đoán | App từ chối mật khẩu yếu |
 | Né giới hạn bằng cách đổi địa chỉ IPv6 | Tính chung cả dải /64 |
 
-File nhận được mang dấu "tải từ Internet" của Windows, nên SmartScreen vẫn kiểm tra khi mở.
+File chỉ được lưu khi người nhận bấm đồng ý và chọn chỗ lưu (từ bản 0.3.3). Dữ liệu gửi tới trước khi đồng ý bị từ chối. File nhận được mang dấu "tải từ Internet" của Windows, nên SmartScreen vẫn kiểm tra khi mở.
 
 ## Đăng nhập để điều khiển
 

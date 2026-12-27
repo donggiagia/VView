@@ -25,8 +25,9 @@ type ViewerOptions struct {
 	Clip    clip.Board // may be nil
 	OnItem  func(Item) // chat and files; must not call the Viewer
 	OnAudio func([]byte)
-	// Dir says where received files go; nil means Downloads.
-	Dir func() (string, error)
+	// Save asks the user about a file the other machine offers. The context
+	// ends if the offer is withdrawn. Without Save no file is taken.
+	Save func(ctx context.Context, it Item) Answer
 }
 
 // Viewer is a live session controlling another machine.
@@ -186,7 +187,7 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 	for _, d := range []*webrtc.DataChannel{ctl, vid} {
 		d.OnOpen(func() { ready <- struct{}{} })
 	}
-	v.talk = newTalk(life, func(c Ctl) error { return v.ctl.sendCtl(c) }, o.OnItem, o.Dir)
+	v.talk = newTalk(life, func(c Ctl) error { return v.ctl.sendCtl(c) }, o.OnItem, o.Save)
 	file, err := v.pc.CreateDataChannel("file", nil)
 	if err != nil {
 		return nil, err

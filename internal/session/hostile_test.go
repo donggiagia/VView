@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -40,7 +41,8 @@ func FuzzFiles(f *testing.F) {
 		dir := t.TempDir()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		k := newTalk(ctx, func(Ctl) error { return nil }, nil, func() (string, error) { return dir, nil })
+		k := newTalk(ctx, func(Ctl) error { return nil }, nil, nil)
+		k.rest = &Answer{Path: filepath.Join(dir, "agreed to")} // answers at once
 		for _, m := range [][]byte{a, b, c} {
 			k.receive(m)
 		}

@@ -111,7 +111,7 @@ Yêu cầu có hai phần: app tự chạy **sau khi đăng nhập**, và điề
 
 ### Gửi file
 - Gửi hai chiều bằng nút hoặc kéo thả, có tiến độ và nút hủy.
-- File tới nằm ở `Downloads/VView`. Trùng tên thì thêm số, không ghi đè.
+- Người nhận phải đồng ý từng file và chọn chỗ lưu (từ bản 0.3.3; trước đó file tự vào `Downloads/VView`). Chỉ ghi đè khi người nhận đồng ý ghi đè.
 - Ghi file bằng quyền của người đang đăng nhập, không dùng quyền SYSTEM. Chưa ai đăng nhập thì không gửi được file, và app báo lý do.
 - Tên file nhận được phải loại bỏ đường dẫn, để không thể ghi ra ngoài thư mục nhận.
 
