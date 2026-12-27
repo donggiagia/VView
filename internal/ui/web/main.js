@@ -32,6 +32,11 @@ function render() {
   renderService();
   $('version').textContent = t('Phiên bản {0}', st.version);
   $('copyright').textContent = st.copyright;
+  if (!$('sites').firstChild) $('sites').append(...st.sites.flatMap((name, n) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: name });
+    b.onclick = () => api('site', { n });
+    return n ? [' | ', b] : [b];
+  }));
   showSaved();
 }
 async function refresh() {

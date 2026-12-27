@@ -15,6 +15,10 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $flags = "-s -w -H windowsgui -X vview/internal/about.DefaultServer=$Server"
 Invoke-Go build -trimpath -ldflags $flags -o $Out/vview.exe ./cmd/vview
 Invoke-Go build -trimpath -ldflags "-s -w" -o $Out/vview-server.exe ./cmd/vview-server
+# The installer is the same program: it installs itself when it has this name.
+$ver = (Get-Content winres/winres.json -Raw | ConvertFrom-Json).RT_VERSION."#1"."0000".info."0409".ProductVersion
+Remove-Item $Out/VView-Setup-*.exe -ErrorAction SilentlyContinue
+Copy-Item $Out/vview.exe "$Out/VView-Setup-$ver.exe"
 $sums = Get-ChildItem $Out\*.exe | ForEach-Object {
     "{0}  {1}`n" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name
 }

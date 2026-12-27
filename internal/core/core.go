@@ -41,9 +41,8 @@ type core struct {
 	store  *secret.Store
 	host   *session.Host
 	local  *ui.Local
-	banner *ui.Banner
-	labels []func() // put the tray menu into the current language
-	marker string   // exists while the main window is open
+	tray   tray
+	marker string // exists while the main window is open
 
 	mu      sync.Mutex
 	online  bool
@@ -87,7 +86,6 @@ func Run(opt Options) error {
 	}
 	c.api()
 	c.talkAPI()
-	c.banner = ui.NewBanner(func() { c.host.Disconnect() }, func() { c.openChat(false) })
 	c.host = session.NewHost(session.HostOptions{
 		Password:  func() string { p, _ := st.Password(); return p },
 		NewScreen: screen.NewGDI,
@@ -99,11 +97,7 @@ func Run(opt Options) error {
 		OnChange: func(id string) {
 			c.talkChanged(id)
 			c.linkChanged()
-			if id == "" {
-				c.banner.Hide()
-			} else {
-				c.banner.Show(bannerText(id, c.host.Who()))
-			}
+			c.controlled(id)
 		},
 	})
 	go c.dialLoop()
@@ -119,31 +113,18 @@ func Run(opt Options) error {
 			c.openMain("")
 		}
 	}()
-	systray.Run(c.tray, nil)
+	systray.Run(c.runTray, nil)
 	return nil
-}
-
-func bannerText(id, email string) string {
-	if email != "" {
-		return i18n.T("{1} (máy {0}) đang điều khiển máy này", proto.FormatID(id), email)
-	}
-	return i18n.T("Đang được điều khiển từ xa: {0}", proto.FormatID(id))
 }
 
 // setLang changes the language of everything on screen at once.
 func (c *core) setLang(code string) {
 	i18n.Set(code)
 	c.linkChanged()
-	c.banner.Relabel()
-	if id := c.host.Active(); id != "" {
-		c.banner.Show(bannerText(id, c.host.Who()))
-	}
+	c.dressTray()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.talk.v++
-	for _, f := range c.labels {
-		f()
-	}
 	for v := range c.viewers {
 		v.tell("lang " + code)
 	}
@@ -160,33 +141,6 @@ func restart(force bool) error {
 		autostart.Default.Once(false)
 	}
 	return err
-}
-
-func (c *core) tray() {
-	systray.SetIcon(ui.Icon)
-	systray.SetTooltip("VView " + about.Version)
-	systray.SetOnTapped(func() { c.openMain("") })
-	c.mu.Lock()
-	item := func(key string) *systray.MenuItem {
-		m := systray.AddMenuItem(i18n.T(key), "")
-		c.labels = append(c.labels, func() { m.SetTitle(i18n.T(key)) })
-		return m
-	}
-	open := item("Mở VView")
-	ab := item("Giới thiệu")
-	systray.AddSeparator()
-	quit := item("Thoát")
-	c.mu.Unlock()
-	for {
-		select {
-		case <-open.ClickedCh:
-			c.openMain("")
-		case <-ab.ClickedCh:
-			c.openMain("about")
-		case <-quit.ClickedCh:
-			c.askQuit()
-		}
-	}
 }
 
 // askQuit has the main window ask first: the menu is easy to hit by mistake,
@@ -303,6 +257,7 @@ type state struct {
 	Peers     []string `json:"peers"`
 	Version   string   `json:"version"`
 	Copyright string   `json:"copyright"`
+	Sites     []string `json:"sites"`
 	Show      string   `json:"show,omitempty"`
 	Lang      string   `json:"lang"`
 	Account   account  `json:"account"`
@@ -316,7 +271,7 @@ func (c *core) state() state {
 	defer c.mu.Unlock()
 	st := state{ID: c.store.ID(), Password: pw, IsDefault: def, Online: c.online, Server: s.Server,
 		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(), Who: c.host.Who(), Account: c.account, Service: c.link,
-		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Show: c.show, Lang: i18n.Current()}
+		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Sites: about.Sites[:], Show: c.show, Lang: i18n.Current()}
 	c.show = ""
 	return st
 }
@@ -397,6 +352,12 @@ func (c *core) api() {
 		return nil, clip.System().Set(in.Text)
 	})
 	ui.JSON(c.local, "/api/connect", c.connect)
+	ui.JSON(c.local, "/api/site", func(in struct{ N int }) (any, error) {
+		if in.N < 0 || in.N >= len(about.Sites) {
+			return nil, errors.New("Yêu cầu không hợp lệ")
+		}
+		return nil, openBrowser("https://" + about.Sites[in.N])
+	})
 	ui.JSON(c.local, "/api/service", func(in struct{ Install bool }) (any, error) { return reply(c.secureScreens(in.Install)) })
 	ui.JSON(c.local, "/api/signin", func(in struct{ How, Email string }) (any, error) { return reply(c.signIn(in.How, in.Email)) })
 	ui.JSON(c.local, "/api/code", func(in struct{ Code string }) (any, error) { return reply(c.enterCode(in.Code)) })

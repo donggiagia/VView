@@ -11,7 +11,6 @@ import (
 	"golang.org/x/sys/windows"
 
 	"vview/internal/i18n"
-	"vview/internal/secret"
 	"vview/internal/ui"
 )
 
@@ -174,18 +173,20 @@ func replaceOlder(dir string) (claimed, asked bool) {
 	if !ok || old == mine {
 		return
 	}
-	lang := "vi" // what versions without a choice of language spoke
-	if st, err := secret.Open(dir); err == nil && st.Settings().Lang != "" {
-		lang = st.Settings().Lang
-	}
-	i18n.Set(lang)
-	if !ui.Ask(i18n.T("VView {0} đang chạy trên máy này. Chuyển sang bản {1}?\n\nID, mật khẩu và các máy đã lưu được giữ nguyên. Kết nối đang mở sẽ bị ngắt.", old.String(), mine.String())) {
+	speak(dir)
+	if !ui.Ask(i18n.T("VView {0} đang chạy trên máy này. Chuyển sang bản {1}?\n\nID, mật khẩu và các máy đã lưu được giữ nguyên. Kết nối đang mở sẽ bị ngắt.", old.String(), mine.String()), true) {
 		return // its window comes up instead
 	}
 	log.Printf("replacing version %v with %v", old, mine)
+	return stopOthers(dir) && claim("supervisor", dir), true
+}
+
+// stopOthers ends every VView process of this data folder, or says why not.
+func stopOthers(dir string) bool {
 	// The processes look after each other, so all of them go at once, again
 	// if one had just been started. The password survives, as after a crash.
 	for range 10 {
+		all := others(dir)
 		for _, p := range all {
 			if p.h != 0 {
 				windows.TerminateProcess(p.h, 1)
@@ -196,13 +197,12 @@ func replaceOlder(dir string) (claimed, asked bool) {
 				windows.WaitForSingleObject(p.h, 2000)
 			}
 		}
-		if claim("supervisor", dir) {
-			return true, true
+		release(all)
+		if vacant("supervisor", dir) && vacant("core", dir) {
+			return true
 		}
 		time.Sleep(300 * time.Millisecond)
-		release(all)
-		all = others(dir)
 	}
 	ui.Alert("Không tắt được bản VView cũ. Bấm chuột phải vào biểu tượng VView ở khay hệ thống, chọn Thoát, rồi mở lại bản mới")
-	return false, true
+	return false
 }

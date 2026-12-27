@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.1, chỉ chạy trên Windows 10/11 64-bit.
+Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.2, chỉ chạy trên Windows 10/11 64-bit.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -8,13 +8,20 @@ Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. �
 
 | Tệp | Dùng để |
 |---|---|
-| `vview.exe` | App chạy trên cả hai máy. Không cần cài đặt |
+| `VView-Setup-<phiên bản>.exe` | Tệp cài đặt, tạo biểu tượng VView ngoài desktop |
+| `vview.exe` | Cùng app đó, chạy thẳng không cần cài |
 | `vview-server.exe` | Máy chủ trung gian để thử trong mạng nội bộ, giúp hai máy tìm thấy nhau |
 | `SHA256SUMS.txt` | Mã kiểm tra để biết tệp có bị sửa hay không |
 
+## Cài đặt và gỡ
+
+Mở `VView-Setup-<phiên bản>.exe` rồi bấm **Có**. App được cài cho tài khoản Windows đang dùng, không cần quyền quản trị, có biểu tượng ngoài desktop và trong menu Start, rồi tự mở. ID, mật khẩu và các máy đã lưu của bản đang dùng vẫn giữ nguyên.
+
+Gỡ trong **Settings > Apps** của Windows. App hỏi riêng có xóa luôn ID, mật khẩu và các máy đã lưu không, mặc định là **Không**.
+
 ## Dùng qua Internet
 
-Mở `vview.exe` trên hai máy. App tự dùng máy chủ `vview.donggiagia.com` và hiện ID sau vài giây. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
+Mở VView trên hai máy. App tự dùng máy chủ `vview.donggiagia.com` và hiện ID sau vài giây. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
 
 Máy đã kết nối được lưu lại cùng mật khẩu (mã hóa trên máy). Lần sau bấm vào ô **ID** để chọn từ danh sách, mật khẩu luôn được che. Bỏ chọn **Nhớ mật khẩu** nếu không muốn lưu.
 
@@ -24,15 +31,15 @@ Bản tự biên dịch chưa có sẵn địa chỉ này: bấm **Máy chủ** 
 
 ## Cập nhật lên bản mới
 
-Chép `vview.exe` mới vào một thư mục khác với bản cũ rồi mở lên. Nếu bản cũ đang chạy, app hỏi có chuyển sang bản mới không. Bấm **Có** thì bản cũ được tắt, ID, mật khẩu và các máy đã lưu vẫn giữ nguyên. Sau đó xóa tệp cũ để khỏi mở nhầm. Số phiên bản hiện trên tiêu đề cửa sổ chính.
+Cách gọn nhất là mở tệp cài đặt của bản mới, kể cả khi VView đang chạy.
 
-Việc này có từ bản 0.3.1. Các bản trước đó, nếu mở khi bản cũ còn chạy, chỉ hiện lại cửa sổ của bản cũ.
+Nếu dùng bản không cài: chép `vview.exe` mới vào một thư mục khác với bản cũ rồi mở lên. Nếu bản cũ đang chạy, app hỏi có chuyển sang bản mới không. Bấm **Có** thì bản cũ được tắt, ID, mật khẩu và các máy đã lưu vẫn giữ nguyên. Sau đó xóa tệp cũ để khỏi mở nhầm. Số phiên bản hiện trên tiêu đề cửa sổ chính.
 
 ## Trong cửa sổ điều khiển
 
 Khi vừa kết nối, app hỏi cách hiển thị: cửa sổ bình thường, phóng to hoặc toàn màn hình. Nếu máy kia có nhiều màn hình thì chọn xem từng màn hình hay tất cả cùng lúc. Đổi lại lúc nào cũng được trên thanh công cụ. Bấm **Thu gọn** để ẩn thanh này cho hình rộng hơn, bấm **Thanh công cụ** ở mép trên để hiện lại. Khi toàn màn hình, thanh luôn thu gọn sẵn.
 
-- **Chat (F1):** mở khung chat bên phải. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc bấm **Chat** trên bảng đỏ. Nội dung chat không được lưu lại.
+- **Chat (F1):** mở khung chat bên phải. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc chọn **Chat và gửi file** trong menu của biểu tượng ở khay. Nội dung chat không được lưu lại.
 - **Gửi file:** cả hai bên đều gửi được bằng nút **Gửi file** hoặc kéo thả file vào cửa sổ. File nhận nằm trong `Downloads\VView`, không ghi đè file cũ. Muốn gửi thư mục thì nén lại trước.
 - **Âm thanh:** nghe tiếng đang phát trên máy kia, mặc định tắt. App không thu micro. Nút này không làm máy kia im tiếng.
 - **Phím đặc biệt, Khởi động lại máy kia:** app hỏi lại trước khi khởi động lại máy, rồi tự nối lại trong vòng 15 phút. Nếu máy đó không cài dịch vụ (phần dưới) thì phải có người đăng nhập Windows tại máy trước.
@@ -122,7 +129,13 @@ Thử tại chỗ bằng nhà cung cấp giả: `npx cf dev --mode signin`.
 - **Thoát hẳn:** bấm chuột phải vào biểu tượng ở khay, chọn **Thoát**. App hỏi lại, mặc định là **Không**. Ngắt hoặc đóng cửa sổ điều khiển cũng vậy. Nút X, nút thu nhỏ và **Thu xuống khay** chỉ cất cửa sổ, máy vẫn nhận kết nối.
 - **Giới thiệu:** ở góc dưới cửa sổ chính và trong menu của biểu tượng ở khay.
 
-Khi có người điều khiển, máy bị điều khiển luôn hiện bảng đỏ ở góc màn hình kèm nút **Ngắt**.
+Khi có người điều khiển, trên máy bị điều khiển:
+
+- Cửa sổ chính tự thu xuống khay. Mở lại lúc nào cũng được.
+- Biểu tượng ở khay có thêm chấm đỏ, rê chuột vào thì thấy ID đang điều khiển, và Windows hiện một thông báo ngắn. Nếu máy tắt thông báo của Windows thì chỉ còn chấm đỏ.
+- Bấm chuột phải vào biểu tượng để chọn **Ngắt điều khiển từ xa** hoặc **Chat và gửi file**.
+
+Windows có thể giấu biểu tượng sau mũi tên **^** ở khay. Kéo nó ra thanh tác vụ để luôn nhìn thấy.
 
 ## Giới hạn hiện tại
 
@@ -153,4 +166,4 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.1` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.2` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.

@@ -12,6 +12,18 @@ import (
 )
 
 var (
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	pPostMessage      = user32.NewProc("PostMessageW")
+	pSetWindowPos     = user32.NewProc("SetWindowPos")
+	pSystemParameters = user32.NewProc("SystemParametersInfoW")
+)
+
+const wmClose = 0x10
+
+type rect struct{ L, T, R, B int32 }
+
+var (
 	user32               = windows.NewLazySystemDLL("user32.dll")
 	pSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	pShowWindow          = user32.NewProc("ShowWindow")
@@ -116,7 +128,7 @@ type WindowOptions struct {
 	W, H                int
 	Fixed               bool // cannot be resized
 	ToTray              bool // minimizing closes it; the tray icon remains
-	Corner              bool // sits at the lower right, above the banner
+	Corner              bool // sits at the lower right
 	Quiet               bool // appears without taking the keyboard
 }
 
@@ -193,7 +205,7 @@ func NewWindow(o WindowOptions) (*Window, error) {
 		var work rect
 		pSystemParameters.Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
 		ph = min(ph, int(work.B-work.T)-80*d/96)
-		creating.x, creating.y = work.R-int32(pw+12*d/96), work.B-int32(ph+66*d/96)
+		creating.x, creating.y = work.R-int32(pw+12*d/96), work.B-int32(ph+12*d/96)
 	}
 	creating.move, creating.quiet = o.Corner, o.Quiet
 	if o.Corner || o.Quiet {
@@ -248,12 +260,17 @@ func (w *Window) Raise() {
 	}
 }
 
-// Ask puts a question, already translated, and reports whether the answer was yes.
-func Ask(text string) bool {
+// Ask puts a question, already translated, and reports whether the answer was
+// yes. yesFirst has Enter mean yes.
+func Ask(text string, yesFirst bool) bool {
 	t, _ := windows.UTF16PtrFromString(text)
 	c, _ := windows.UTF16PtrFromString("VView")
 	const yes = 6
-	r, _ := windows.MessageBox(0, t, c, windows.MB_YESNO|windows.MB_ICONQUESTION|windows.MB_SETFOREGROUND)
+	kind := uint32(windows.MB_YESNO | windows.MB_ICONQUESTION | windows.MB_SETFOREGROUND)
+	if !yesFirst {
+		kind |= windows.MB_DEFBUTTON2
+	}
+	r, _ := windows.MessageBox(0, t, c, kind)
 	return r == yes
 }
 

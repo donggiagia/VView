@@ -56,6 +56,15 @@ func claim(kind, dir string) bool {
 	return err == nil
 }
 
+// vacant reports whether nobody has claimed a name.
+func vacant(kind, dir string) bool {
+	h, err := windows.CreateMutex(nil, false, objectName(kind, dir))
+	if h != 0 {
+		windows.CloseHandle(h)
+	}
+	return err == nil
+}
+
 func showEvent(dir string) windows.Handle {
 	h, _ := windows.CreateEvent(nil, 0, 0, objectName("show", dir))
 	return h
@@ -88,8 +97,16 @@ func main() {
 	case "install", "uninstall", "service", "agent":
 		runService(*role, *owner)
 		return
+	case "remove":
+		remove(dir) // which may delete the log as well
+		return
 	}
 	openLog(dir)
+	if *role == "" && isSetup() {
+		log.SetPrefix("[setup] ")
+		install(dir)
+		return
+	}
 	log.SetPrefix(fmt.Sprintf("[%s %d] ", map[bool]string{true: "main", false: *role}[*role == ""], os.Getpid()))
 
 	var err error

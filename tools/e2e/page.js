@@ -159,6 +159,10 @@ async function host() {
   await c.js("talk.add([new File([new Uint8Array(3000000)],'biên bản.pdf'), new File([],'rỗng.txt')])");
   await c.until('files sent', "document.querySelectorAll('.mine.file[data-state=ok]').length===2");
   await c.shot('h1-chat');
+  // The main window went away when control began. Someone here opens it again.
+  const pages = async () => (await fetch(`http://127.0.0.1:${port}/json`)).text();
+  check('main window put away', !(await pages()).includes('main.html'));
+  require('child_process').execFileSync(process.env.E2E, ['desk', process.env.DESK, 'run', process.env.EXE]);
   const m = await open('main.html');
   await m.until('main window says who', "!document.getElementById('active').hidden");
   await sleep(300);
@@ -169,6 +173,11 @@ async function host() {
   await c.until('session ended', "document.getElementById('with').textContent.includes('kết thúc')");
   await c.until('chat is off', "document.querySelector('textarea').disabled");
   await m.until('red bar gone', "document.getElementById('active').hidden");
+  await m.click('#about');
+  check('websites', await m.js("document.getElementById('sites').textContent==='www.donggiagia.com | www.vietit.com.vn' && document.activeElement.type==='submit'"));
+  await sleep(200);
+  await m.shot('h4-about');
+  await m.js("document.getElementById('dabout').close()");
   // The tray menu cannot be pressed on a hidden desktop; this is what it opens.
   await m.js("open('quit')");
   await m.shot('h3-quit');
