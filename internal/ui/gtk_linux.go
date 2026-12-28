@@ -78,11 +78,13 @@ var gtk struct {
 	idleAdd            func(f, data uintptr) uint32
 	signalConnect      func(o uintptr, name string, f, data, free uintptr, flags int32) uint64
 	objectUnref        func(o uintptr)
+	newWebView         func(kind uintptr, a string, ephemeral int32, b string, ctx uintptr, c string, policies uintptr, end uintptr) uintptr // g_object_new
 	sigaction          func(sig int32, set, get unsafe.Pointer) int32
 	webContextNew      func() uintptr
 	webContextGetData  func(c uintptr) uintptr
 	webDataSetProxy    func(d uintptr, mode int32, settings uintptr)
-	webViewNew         func(c uintptr) uintptr
+	webViewType        func() uintptr
+	webPolicies        func(name string, value int32, end uintptr) uintptr
 	webViewLoad        func(v uintptr, url string)
 	webViewGetSettings func(v uintptr) uintptr
 	webSettingsGesture func(s uintptr, on int32)
@@ -117,7 +119,7 @@ var openGTK = sync.OnceValue(func() error {
 	}{
 		{"libc.so.6", map[string]any{"sigaction": &g.sigaction}},
 		{"libglib-2.0.so.0", map[string]any{"g_set_prgname": &g.setProgramName, "g_idle_add": &g.idleAdd}},
-		{"libgobject-2.0.so.0", map[string]any{"g_signal_connect_data": &g.signalConnect, "g_object_unref": &g.objectUnref}},
+		{"libgobject-2.0.so.0", map[string]any{"g_signal_connect_data": &g.signalConnect, "g_object_unref": &g.objectUnref, "g_object_new": &g.newWebView}},
 		{"libgdk-3.so.0", map[string]any{
 			"gdk_set_allowed_backends": &g.setAllowedBackends, "gdk_display_get_default": &g.displayGetDefault,
 			"gdk_display_get_primary_monitor": &g.displayGetPrimary, "gdk_display_get_monitor": &g.displayGetMonitor,
@@ -173,7 +175,8 @@ var openWebKit = sync.OnceValue(func() error {
 		"webkit_web_context_new_ephemeral":                            &g.webContextNew,
 		"webkit_web_context_get_website_data_manager":                 &g.webContextGetData,
 		"webkit_website_data_manager_set_network_proxy_settings":      &g.webDataSetProxy,
-		"webkit_web_view_new_with_context":                            &g.webViewNew,
+		"webkit_web_view_get_type":                                    &g.webViewType,
+		"webkit_website_policies_new_with_policies":                   &g.webPolicies,
 		"webkit_web_view_load_uri":                                    &g.webViewLoad,
 		"webkit_web_view_get_settings":                                &g.webViewGetSettings,
 		"webkit_settings_set_media_playback_requires_user_gesture":    &g.webSettingsGesture,

@@ -61,7 +61,7 @@ is "a second start does not stay" test "$(cores)" = 1
 echo "== the log button and the tray"
 vview; soon seen "^VView 0"; sleep 1.5
 M=$(xdotool search --onlyvisible --name "^VView 0" | tail -1); xdotool windowactivate --sync "$M"
-at "$M" 810 456; sleep 1; at "$M" 290 375; sleep 5; shot 5-about
+at "$M" 810 456; sleep 1; at "$M" 290 357; sleep 5; shot 5-about
 R=$(ls "$HOME"/Downloads/VView-log-*.txt 2>/dev/null | head -1); is "log saved: $R" test -s "$R"
 cp "$R" "$SHOTS/saved-log.txt"
 xdotool windowminimize "$M"; sleep 1.5
@@ -102,7 +102,7 @@ sleep 4; shot 3-chat-and-question
 xdotool search --onlyvisible --name "" getwindowname %@ 2>/dev/null | sort | uniq -c | head -20
 xdotool search --onlyvisible --name "^VView$" | while read -r q; do xdotool getwindowgeometry "$q"; done
 Q=$(xdotool search --onlyvisible --name "^VView$" | tail -1)
-[ -n "$Q" ] && xdotool windowactivate --sync "$Q" && at "$Q" 120 195
+[ -n "$Q" ] && xdotool windowactivate --sync "$Q" && at "$Q" 120 166
 sleep 2; shot 4-where-to
 xdotool key Return
 sleep 2; shot 5-file-here

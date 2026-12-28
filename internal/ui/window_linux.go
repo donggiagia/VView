@@ -88,7 +88,8 @@ func NewWindow(o WindowOptions) (*Window, error) {
 	ctx := gtk.webContextNew() // keeps nothing on disk
 	const noProxy = 1
 	gtk.webDataSetProxy(gtk.webContextGetData(ctx), noProxy, 0) // our pages come from this very machine
-	w.view = gtk.webViewNew(ctx)
+	const allow = 0 // or sound waits for a click in the page
+	w.view = gtk.newWebView(gtk.webViewType(), "is-ephemeral", 1, "web-context", ctx, "website-policies", gtk.webPolicies("autoplay", allow, 0), 0)
 	s := gtk.webViewGetSettings(w.view)
 	gtk.webSettingsGesture(s, 0)
 	if os.Getenv("VVIEW_CONSOLE") != "" {

@@ -9,6 +9,10 @@ permissions:
 jobs:
   xfce:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [units, program]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -32,13 +36,14 @@ jobs:
       - name: Install the package
         run: sudo apt-get install -yq ./out/vview_*_amd64.deb && ldd --version | head -1 && desktop-file-validate /usr/share/applications/vview.desktop || true
       - name: Unit tests
+        if: matrix.part == 'units'
         env: {CGO_ENABLED: "0"}
         run: xvfb-run -a -s "-screen 0 1280x800x24" env VVIEW_LIVE=1 go test ./...
       - name: The program itself
-        if: success() || failure()
+        if: matrix.part == 'program'
         run: bash tools/e2e/linux.sh out shots
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.part == 'program'
         with:
           name: shots
           path: shots
