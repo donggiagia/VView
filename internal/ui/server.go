@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -21,9 +22,6 @@ import (
 
 //go:embed web
 var files embed.FS
-
-//go:embed icon.ico
-var Icon []byte
 
 // Local serves pages and an API to our own windows.
 type Local struct {
@@ -51,6 +49,13 @@ func NewLocal() (*Local, error) {
 	l.Handle("/words.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Write(i18n.Script())
+	})
+	told := 0
+	JSON(l, "/api/oops", func(in struct{ Text string }) (any, error) {
+		if told++; told <= 20 { // a page that fails keeps failing
+			log.Printf("page: %.500q", strings.ReplaceAll(in.Text, l.token, "")) // the key to this server
+		}
+		return nil, nil
 	})
 	srv := &http.Server{Handler: l, ReadHeaderTimeout: 5 * time.Second}
 	go srv.Serve(ln)

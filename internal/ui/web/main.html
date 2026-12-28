@@ -57,12 +57,12 @@
   <p id="status" class="status" role="status"><i></i><span>Đang mở…</span></p>
   <select id="lang" aria-label="Ngôn ngữ"></select>
   <div class="row">
-  <label class="check"><input type="checkbox" id="autostart"> Chạy cùng Windows</label>
+  <label class="check"><input type="checkbox" id="autostart"> <span class="on-windows">Chạy cùng Windows</span><span class="on-linux">Chạy sau khi đăng nhập</span></label>
   <label class="check"><input type="checkbox" id="restart"> Tự chạy lại khi lỗi</label>
   </div>
   <nav>
     <button type="button" id="hide" class="link" title="Chỉ còn biểu tượng cạnh đồng hồ. VView vẫn nhận kết nối">Thu xuống khay</button>
-    <button type="button" id="secure" class="link" title="Cho người điều khiển thấy cả màn hình đăng nhập, màn hình khóa và UAC">Màn hình khóa</button>
+    <button type="button" id="secure" class="link on-windows" title="Cho người điều khiển thấy cả màn hình đăng nhập, màn hình khóa và UAC">Màn hình khóa</button>
     <button type="button" id="settings" class="link">Máy chủ</button>
     <button type="button" id="about" class="link">Giới thiệu</button>
   </nav>
@@ -159,7 +159,9 @@
     <p>Xem và điều khiển máy tính từ xa.</p>
     <p id="copyright" class="selectable"></p>
     <p>Website: <span id="sites"></span></p>
-    <div class="row end"><button type="submit" class="primary" autofocus>Đóng</button></div>
+    <p class="small">Khi VView gặp lỗi, lưu nhật ký trên cả hai máy rồi gửi cho người hỗ trợ. Tệp không có mật khẩu, nội dung chat hay phím đã gõ.</p>
+    <p id="logged" class="selectable" role="status" hidden></p>
+    <div class="row end"><button type="button" id="savelog" class="left">Lưu nhật ký lỗi</button><button type="submit" class="primary" autofocus>Đóng</button></div>
   </form>
 </dialog>
 <script src="words.js"></script>

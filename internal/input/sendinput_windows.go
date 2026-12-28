@@ -1,7 +1,6 @@
 package input
 
 import (
-	"errors"
 	"unicode/utf16"
 	"unsafe"
 
@@ -15,10 +14,6 @@ var (
 	pSendInput        = user32.NewProc("SendInput")
 	pGetSystemMetrics = user32.NewProc("GetSystemMetrics")
 )
-
-// ErrRefused means Windows blocked the input, usually because a program
-// running as administrator is in front.
-var ErrRefused = errors.New("input refused by Windows")
 
 const (
 	typeMouse, typeKey = 0, 1

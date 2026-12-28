@@ -4,14 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"vview/internal/files"
 	"vview/internal/i18n"
@@ -90,20 +87,4 @@ func size(n int64) string {
 		s = strings.Replace(s, ".", ",", 1)
 	}
 	return s
-}
-
-// reveal shows a received file in Explorer.
-func reveal(path string) error {
-	if path == "" {
-		return errors.New("Không mở được thư mục nhận file")
-	}
-	c := exec.Command("explorer.exe")
-	// Explorer wants its quotes in a place Go would not put them. A path
-	// cannot contain any.
-	c.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + path + `"`}
-	if err := c.Start(); err != nil {
-		return err
-	}
-	go c.Wait()
-	return nil
 }

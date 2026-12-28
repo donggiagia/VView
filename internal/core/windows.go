@@ -302,6 +302,9 @@ func (v *viewer) connect(ctx context.Context) (*line, error) {
 	dial := func(ctx context.Context) (*relay.Client, error) {
 		c, err := relay.Dial(ctx, v.Server, v.Key, proto.RoleViewer)
 		if err != nil {
+			if ctx.Err() == nil {
+				log.Printf("server: %v", err)
+			}
 			return nil, errNoReach
 		}
 		return c, nil
@@ -484,7 +487,7 @@ func (v *viewer) drive() {
 		if !wrong && !errors.As(err, &locked) && time.Now().Before(deadline) {
 			st := pageState{T: "state", S: "retry", Msg: "Mất kết nối, đang nối lại…"}
 			if rebooting {
-				st.Msg = "Máy kia đang khởi động lại. VView tự nối lại sau khi có người đăng nhập Windows trên máy đó."
+				st.Msg = "Máy kia đang khởi động lại. VView tự nối lại sau khi có người đăng nhập vào máy đó."
 				pause = rebootPause
 			}
 			v.tell(st)

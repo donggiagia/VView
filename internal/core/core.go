@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"vview/internal/power"
 	"vview/internal/proto"
 	"vview/internal/relay"
+	"vview/internal/report"
 	"vview/internal/screen"
 	"vview/internal/secret"
 	"vview/internal/session"
@@ -34,6 +36,8 @@ type Options struct {
 	Hidden    bool            // start in the tray only
 	Restarted bool            // started again after a crash
 	ShowEvent <-chan struct{} // another launch asks for the window
+	Leave     <-chan struct{} // go, as if ended from outside: the password stays
+	Left      func()          // called right before VView ends on purpose; may be nil
 }
 
 type core struct {
@@ -81,6 +85,7 @@ func Run(opt Options) error {
 	}
 	i18n.Set(s.Lang)
 	autostart.Default.Refresh()
+	autostart.Default.Once(false) // it has done its work
 	c := &core{opt: opt, store: st, viewers: map[*child]bool{}, marker: filepath.Join(opt.Dir, "window.open"), link: link{changed: make(chan struct{}, 1)}}
 	if c.local, err = ui.NewLocal(); err != nil {
 		return err
@@ -91,7 +96,7 @@ func Run(opt Options) error {
 	c.talkAPI()
 	c.host = session.NewHost(session.HostOptions{
 		Password:  func() string { p, _ := st.Password(); return p },
-		NewScreen: screen.NewGDI,
+		NewScreen: screen.New,
 		Input:     input.System(),
 		Clip:      clip.System(),
 		Audio:     audio.Capture,
@@ -113,6 +118,8 @@ func Run(opt Options) error {
 			c.controlled(id)
 		},
 	})
+	log.Printf("VView %s starts, hidden %v, after a crash %v", about.Version, opt.Hidden, opt.Restarted)
+	go report.Watch()
 	go c.dialLoop()
 	go c.linkLoop()
 	_, err = os.Stat(c.marker)
@@ -126,8 +133,22 @@ func Run(opt Options) error {
 			c.openMain("")
 		}
 	}()
-	systray.Run(c.runTray, nil)
-	return nil
+	go func() {
+		if _, ok := <-opt.Leave; ok {
+			c.leave()
+		}
+	}()
+	runTray(c.runTray)
+	select {} // leave has more to do than taking the icon away
+}
+
+func runTray(ready func()) {
+	defer func() {
+		if e := recover(); e != nil { // on Linux without a session bus
+			log.Printf("tray: %v", e)
+		}
+	}()
+	systray.Run(ready, nil)
 }
 
 // setLang changes the language of everything on screen at once.
@@ -177,6 +198,11 @@ func (c *core) quit() {
 	if err := c.store.MarkCleanExit(); err != nil {
 		log.Printf("save: %v", err)
 	}
+	c.leave()
+}
+
+// leave ends VView until someone starts it again.
+func (c *core) leave() {
 	c.linkQuit()
 	c.host.Disconnect()
 	c.mu.Lock()
@@ -196,6 +222,9 @@ func (c *core) quit() {
 	select {
 	case <-back:
 	case <-time.After(3 * time.Second): // done at the next start then
+	}
+	if c.opt.Left != nil {
+		c.opt.Left()
 	}
 	os.Exit(0)
 }
@@ -222,10 +251,12 @@ func (c *core) dialLoop() {
 			c.setOnline(true)
 			go c.learnAccount(ctx)
 			log.Printf("online as %s", cl.ID)
+			began := time.Now()
 			c.host.Serve(ctx, cl)
+			why := cl.Why()
 			cl.Close()
 			c.setOnline(false)
-			log.Print("server connection ended")
+			log.Printf("server connection ended after %v: %v", time.Since(began).Round(time.Second), why)
 		} else if ctx.Err() == nil {
 			log.Printf("server: %v", err)
 		}
@@ -281,6 +312,7 @@ type state struct {
 	Lang      string   `json:"lang"`
 	Account   account  `json:"account"`
 	Service   link     `json:"service"`
+	OS        string   `json:"os"`
 }
 
 func (c *core) state() state {
@@ -290,7 +322,7 @@ func (c *core) state() state {
 	defer c.mu.Unlock()
 	st := state{ID: c.store.ID(), Password: pw, IsDefault: def, Online: c.online, Server: s.Server,
 		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(), Who: c.host.Who(), Account: c.account, Service: c.link,
-		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Sites: about.Sites[:], Show: c.show, Lang: i18n.Current()}
+		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Sites: about.Sites[:], Show: c.show, Lang: i18n.Current(), OS: runtime.GOOS}
 	c.show = ""
 	return st
 }
@@ -321,7 +353,7 @@ func (c *core) api() {
 	}) (any, error) {
 		if in.Autostart != nil {
 			if err := autostart.Default.Set(*in.Autostart); err != nil {
-				return nil, errors.New("Windows không cho lưu lựa chọn này")
+				return nil, errors.New("Máy này không cho lưu lựa chọn đó")
 			}
 		}
 		s := c.store.Settings()
@@ -370,6 +402,7 @@ func (c *core) api() {
 	ui.JSON(c.local, "/api/copy", func(in struct{ Text string }) (any, error) {
 		return nil, clip.System().Set(in.Text)
 	})
+	ui.JSON(c.local, "/api/report", func(struct{}) (any, error) { return c.saveReport() })
 	ui.JSON(c.local, "/api/connect", c.connect)
 	ui.JSON(c.local, "/api/site", func(in struct{ N int }) (any, error) {
 		if in.N < 0 || in.N >= len(about.Sites) {

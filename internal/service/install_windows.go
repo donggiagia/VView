@@ -60,12 +60,6 @@ func person(s string) (*windows.SID, error) {
 	return sid, nil
 }
 
-// State of the service on this machine.
-type State struct {
-	Installed bool `json:"installed"`
-	Running   bool `json:"running"`
-}
-
 // Status needs no special rights.
 func Status() (s State) {
 	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
@@ -268,9 +262,6 @@ type shellExecuteInfo struct {
 }
 
 var pShellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
-
-// ErrCancelled means the person said no to Windows' question.
-var ErrCancelled = errors.New("Đã hủy")
 
 var errFailed = errors.New("the elevated process failed")
 

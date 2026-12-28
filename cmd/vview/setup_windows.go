@@ -14,7 +14,6 @@ import (
 	"vview/internal/autostart"
 	"vview/internal/core"
 	"vview/internal/i18n"
-	"vview/internal/secret"
 	"vview/internal/service"
 	"vview/internal/setup"
 	"vview/internal/ui"
@@ -32,21 +31,6 @@ func places(dir string) (setup.Places, error) {
 		return setup.Under(dir), nil
 	}
 	return setup.Usual()
-}
-
-// speak picks the language for questions asked outside the main window.
-func speak(dir string) {
-	lang := i18n.Detect()
-	if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
-		if st, err := secret.Open(dir); err == nil {
-			if l := st.Settings().Lang; l != "" {
-				lang = l
-			} else if st.ID() != "" {
-				lang = "vi" // what versions without a choice of language spoke
-			}
-		}
-	}
-	i18n.Set(lang)
 }
 
 func install(dir string) {

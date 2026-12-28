@@ -47,3 +47,12 @@ function setLang(code) {
   for (const f of still) f();
 }
 setLang(lang);
+
+// What goes wrong in a page belongs in the log.
+function oops(x) {
+  console.error(x);
+  const text = `${x} ${(x && x.stack) || ''}`;
+  fetch('api/oops', { method: 'POST', body: JSON.stringify({ text }) }).catch(() => {});
+}
+addEventListener('error', e => oops(e.error || e.message));
+addEventListener('unhandledrejection', e => oops(e.reason));

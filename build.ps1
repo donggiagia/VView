@@ -19,7 +19,13 @@ Invoke-Go build -trimpath -ldflags "-s -w" -o $Out/vview-server.exe ./cmd/vview-
 $ver = (Get-Content winres/winres.json -Raw | ConvertFrom-Json).RT_VERSION."#1"."0000".info."0409".ProductVersion
 Remove-Item $Out/VView-Setup-*.exe -ErrorAction SilentlyContinue
 Copy-Item $Out/vview.exe "$Out/VView-Setup-$ver.exe"
-$sums = Get-ChildItem $Out\*.exe | ForEach-Object {
+# Linux needs no C compiler either, so it is built right here.
+Remove-Item $Out/vview_*_amd64.deb -ErrorAction SilentlyContinue
+$env:GOOS = "linux"; $env:GOARCH = "amd64"
+try { Invoke-Go build -trimpath -ldflags "-s -w -X vview/internal/about.DefaultServer=$Server" -o $Out/linux/vview ./cmd/vview }
+finally { Remove-Item Env:GOOS, Env:GOARCH }
+Invoke-Go run ./tools/deb $Out/linux/vview $Out
+$sums = Get-ChildItem $Out\* -Include *.exe, *.deb | ForEach-Object {
     "{0}  {1}`n" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name
 }
 [IO.File]::WriteAllText("$((Resolve-Path $Out).Path)\SHA256SUMS.txt", -join $sums)

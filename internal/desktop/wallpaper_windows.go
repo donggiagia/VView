@@ -60,7 +60,7 @@ func Wallpaper() (on bool, err error) {
 
 // ShowWallpaper switches the background picture on or off. Which picture it is,
 // or which slide show, stays as it was set.
-func ShowWallpaper(on bool) error {
+func ShowWallpaper(on bool, _ string) error {
 	return withWallpaper(func(call func(int, uintptr) uintptr) error {
 		arg := uintptr(0)
 		if on {

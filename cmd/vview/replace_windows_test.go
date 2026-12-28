@@ -33,12 +33,6 @@ func TestUsing(t *testing.T) {
 }
 
 func TestVersionOf(t *testing.T) {
-	if v := version(0<<48 | 3<<32 | 1<<16); v.String() != "0.3.1" {
-		t.Error(v)
-	}
-	if !(version(0<<48|9<<32) < version(0<<48|10<<32) && version(3<<32|1<<16) > version(3<<32)) {
-		t.Error("order")
-	}
 	// Someone else's program is never taken for VView.
 	for _, f := range []string{os.Getenv("SystemRoot") + `\System32\notepad.exe`, "no such file"} {
 		if v, ok := versionOf(f); ok {

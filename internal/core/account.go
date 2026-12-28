@@ -17,8 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/windows"
-
 	"vview/internal/i18n"
 	"vview/internal/proto"
 	"vview/internal/relay"
@@ -295,13 +293,4 @@ func (b *browserSignIn) run(ctx context.Context, open func(string) error, redeem
 	case <-ctx.Done():
 		return errSignIn
 	}
-}
-
-func openBrowser(u string) error {
-	verb, _ := windows.UTF16PtrFromString("open")
-	p, err := windows.UTF16PtrFromString(u)
-	if err != nil {
-		return err
-	}
-	return windows.ShellExecute(0, verb, p, nil, nil, windows.SW_SHOWNORMAL)
 }

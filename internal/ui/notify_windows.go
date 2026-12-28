@@ -9,6 +9,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Icon is the tray icon.
+//
+//go:embed icon.ico
+var Icon []byte
+
 // IconLive is the tray icon while someone controls this machine.
 //
 //go:embed icon-live.ico

@@ -19,19 +19,6 @@ var (
 	pModule     = kernel32.NewProc("GetModuleHandleW")
 )
 
-// SaveRequest is a file someone offers.
-type SaveRequest struct {
-	From, Name, Size string
-	Dir              string // where to start looking
-}
-
-// SaveAnswer is what was decided. Without a Path the file is not wanted.
-type SaveAnswer struct {
-	Path    string
-	Replace bool // the file at Path may be overwritten
-	Rest    bool // the same goes for the files that follow
-}
-
 const (
 	idYes, idNo = 100, 2 // no is also what Esc and the X mean
 

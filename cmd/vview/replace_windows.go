@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -10,7 +9,6 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"vview/internal/i18n"
 	"vview/internal/ui"
 )
 
@@ -75,12 +73,6 @@ func using(files ...string) ([]rmProcess, error) {
 			return nil, windows.Errno(r)
 		}
 	}
-}
-
-type version uint64 // the four parts of a Windows file version
-
-func (v version) String() string {
-	return fmt.Sprintf("%d.%d.%d", v>>48, v>>32&0xffff, v>>16&0xffff)
 }
 
 // versionOf reads the version of a VView executable, and nothing else's.
@@ -173,11 +165,9 @@ func replaceOlder(dir string) (claimed, asked bool) {
 	if !ok || old == mine {
 		return
 	}
-	speak(dir)
-	if !ui.Ask(i18n.T("VView {0} đang chạy trên máy này. Chuyển sang bản {1}?\n\nID, mật khẩu và các máy đã lưu được giữ nguyên. Kết nối đang mở sẽ bị ngắt.", old.String(), mine.String()), true) {
+	if !askReplace(dir, old, mine) {
 		return // its window comes up instead
 	}
-	log.Printf("replacing version %v with %v", old, mine)
 	return stopOthers(dir) && claim("supervisor", dir), true
 }
 

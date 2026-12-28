@@ -458,7 +458,7 @@ func (t *talk) answered(in *arriving, a Answer) {
 	}
 	var err error
 	if in.f, err = files.Create(a.Path, a.Replace); err != nil {
-		logf("receive a file: %v", err)
+		logf("receive a file: %v", bare(err))
 		t.refuse(errCannotSave)
 		return
 	}
@@ -473,7 +473,7 @@ func (t *talk) store(in *arriving, b []byte) {
 		return
 	}
 	if _, err := in.f.Write(b); err != nil {
-		logf("receive a file: %v", err)
+		logf("receive a file: %v", bare(err))
 		t.refuse(errCannotSave)
 		return
 	}
@@ -493,7 +493,7 @@ func (t *talk) finish(in *arriving, sum []byte) {
 	path, err := in.f.Commit()
 	in.f = nil
 	if err != nil {
-		logf("receive a file: %v", err)
+		logf("receive a file: %v", bare(err))
 		t.refuse(errCannotSave)
 		return
 	}

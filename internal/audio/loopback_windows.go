@@ -22,9 +22,6 @@ var (
 	iidCapture      = windows.GUID{Data1: 0xC8ADBD64, Data2: 0xE71E, Data3: 0x48A0, Data4: [8]byte{0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17}}
 )
 
-// ErrNoDevice means the machine has nothing to play sound on.
-var ErrNoDevice = errors.New("Máy kia không có thiết bị phát âm thanh")
-
 const (
 	notFound      = 0x80070490
 	streamFlags   = 0x00020000 | 0x80000000 | 0x08000000 // LOOPBACK, AUTOCONVERTPCM, SRC_DEFAULT_QUALITY

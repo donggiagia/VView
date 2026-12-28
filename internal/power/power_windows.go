@@ -1,4 +1,3 @@
-// Package power restarts Windows.
 package power
 
 import (
@@ -9,9 +8,6 @@ import (
 
 	"vview/internal/i18n"
 )
-
-// Delay is how many seconds people at the machine are warned ahead.
-const Delay = 5
 
 // ErrRefused is shown to the person who asked.
 var ErrRefused = errors.New("Windows trên máy kia không cho khởi động lại")

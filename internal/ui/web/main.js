@@ -11,6 +11,7 @@ async function api(path, body) {
 const pretty = id => id ? id.replace(/(\d{3})(?=\d)/g, '$1 ') : '— — —';
 
 function render() {
+  document.body.dataset.os = st.os;
   if (st.lang !== lang) setLang(st.lang);
   $('lang').value = lang;
   $('id').textContent = pretty(st.id);
@@ -75,6 +76,7 @@ function open(which) {
   if (err) err.textContent = '';
   if (which === 'server') $('server').value = st.server || '';
   if (which === 'password') $('newpw').value = '';
+  if (which === 'about') $('logged').hidden = true;
   d.showModal();
 }
 $('quit').onclick = () => { putAway = false; api('quit').catch(() => {}); };
@@ -92,6 +94,12 @@ function submit(dialog, f) {
 submit($('dpw'), () => act('password', { action: 'set', value: $('newpw').value }));
 submit($('dserver'), () => act('settings', { server: $('server').value }));
 submit($('dabout'), async () => {});
+$('savelog').onclick = async () => {
+  $('savelog').disabled = true;
+  try { $('logged').textContent = t('Đã lưu tệp {0}', (await api('report')).name); } catch (x) { $('logged').textContent = x.message; }
+  $('logged').hidden = false;
+  $('savelog').disabled = false;
+};
 
 // The Windows service for the sign-in, lock and UAC screens
 let busy = false;

@@ -1,4 +1,3 @@
-// Package autostart runs VView when the user signs in to Windows.
 package autostart
 
 import (
@@ -10,11 +9,7 @@ import (
 
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
-// Entry is one value under the user's Run key.
-type Entry struct{ Name string }
-
-// Default is VView's own entry.
-var Default = Entry{"VView"}
+// An Entry is one value under the user's Run key.
 
 func command() (string, error) {
 	exe, err := os.Executable()
@@ -70,11 +65,4 @@ func (e Entry) Once(on bool) error {
 		return err
 	}
 	return k.SetStringValue(e.Name, c)
-}
-
-// Refresh corrects the entry if the program was moved.
-func (e Entry) Refresh() {
-	if e.Enabled() {
-		e.Set(true)
-	}
 }

@@ -1,0 +1,2 @@
+Tệp này giúp tìm nguyên nhân khi VView gặp lỗi. Trong tệp không có mật khẩu, nội dung chat, phím đã gõ, nội dung sao chép hay tên file.
+This file helps to find out why VView failed. It holds no passwords, chat, keystrokes, copied text or names of files.

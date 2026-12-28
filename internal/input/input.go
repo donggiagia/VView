@@ -2,12 +2,17 @@
 package input
 
 import (
+	"errors"
 	"math"
 	"sync"
 	"unicode/utf8"
 
 	"vview/internal/screen"
 )
+
+// ErrRefused means the system blocked the input. On Windows that is usually
+// because a program running as administrator is in front.
+var ErrRefused = errors.New("input refused by the system")
 
 // Event kinds.
 const (
@@ -110,4 +115,17 @@ func (t *Tracker) ReleaseAll() {
 	}
 	clear(t.keys)
 	clear(t.btns)
+}
+
+// notches adds a wheel movement to what is left of earlier ones and takes out
+// whole notches, first those against the direction of the page.
+func notches(rest *int, d int) (back, on int) {
+	const notch = 120
+	if (d > 0) != (*rest > 0) {
+		*rest = 0 // the direction changed
+	}
+	*rest += d
+	n := *rest / notch
+	*rest -= n * notch
+	return max(-n, 0), max(n, 0)
 }

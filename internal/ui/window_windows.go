@@ -77,14 +77,6 @@ func dpi() int {
 	return max(int(d), 96)
 }
 
-// Ways for a window to fill the screen.
-const (
-	ModeNormal = "normal"
-	ModeMax    = "max"
-	ModeFull   = "full" // covers the whole monitor, taskbar included
-	ModeMin    = "min"  // in the taskbar only, to come back as it was
-)
-
 type monitorInfo struct {
 	size          uint32
 	monitor, work rect
@@ -135,16 +127,6 @@ type Window struct {
 	tucked bool // put away at the right edge
 	open   rect // where it was before that
 	least  [2]int
-}
-
-// WindowOptions describes a window. Sizes are in CSS pixels.
-type WindowOptions struct {
-	Title, URL, DataDir string
-	W, H                int
-	Fixed               bool // cannot be resized
-	ToTray              bool // minimizing closes it; the tray icon remains
-	Corner              bool // sits at the lower right, above other windows and not in the taskbar
-	Quiet               bool // appears without taking the keyboard
 }
 
 // creating holds the options while the library makes a window, which leaves

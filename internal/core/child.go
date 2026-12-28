@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 )
 
 // child is a window running in its own process. Secrets reach it through
@@ -26,7 +25,6 @@ func spawn(role string, init any) (*child, error) {
 		return nil, err
 	}
 	cmd := exec.Command(exe, "--role="+role)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: false}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

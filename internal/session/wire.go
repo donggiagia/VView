@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"strings"
 	"sync"
@@ -350,18 +349,6 @@ func tryAddresses(pc *webrtc.PeerConnection, first, late []string) {
 	}
 }
 
-// path says how two machines are connected, for the log.
-func path(pc *webrtc.PeerConnection) string {
-	p, err := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePair()
-	if err != nil || p == nil {
-		return "unknown"
-	}
-	if p.Local.Typ == webrtc.ICECandidateTypeRelay || p.Remote.Typ == webrtc.ICECandidateTypeRelay {
-		return "relayed"
-	}
-	return "direct"
-}
-
 // trip is the time to the other side and back as the connection checks saw it.
 func trip(pc *webrtc.PeerConnection) time.Duration {
 	s, ok := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats()
@@ -370,8 +357,6 @@ func trip(pc *webrtc.PeerConnection) time.Duration {
 	}
 	return time.Duration(s.CurrentRoundTripTime * float64(time.Second))
 }
-
-func logf(f string, a ...any) { log.Printf(f, a...) }
 
 // dropLoopback leaves out this machine's loopback addresses when it has others.
 // They mean nothing to another machine, and a relay takes a round trip to

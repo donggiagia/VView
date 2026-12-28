@@ -75,10 +75,10 @@ type gdi struct {
 	follow        *desktop.Follower // nil: stay on our own desktop
 }
 
-// NewGDI captures the real desktop.
-func NewGDI() (Source, error) { return newGDI(nil) }
+// New captures the real desktop.
+func New() (Source, error) { return newGDI(nil) }
 
-// NewFollowing is NewGDI for a service: it also shows sign-in, the lock screen
+// NewFollowing is New for a service: it also shows sign-in, the lock screen
 // and UAC. The calling goroutine keeps its thread until it ends, and the
 // thread ends with it.
 func NewFollowing() (Source, error) {

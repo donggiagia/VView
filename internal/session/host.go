@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"io"
 	"runtime"
@@ -161,8 +162,14 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		return c.Send(proto.Msg{Type: proto.TRelay, SID: in.SID, Data: b})
 	}
 	established := false
+	var at steps
+	at.next("password")
+	refused := false
 	defer func() {
 		if !established {
+			if !refused && ctx.Err() == nil {
+				logf("call from %s came to nothing: %v", in.From, &at)
+			}
 			// Give the last packet time to arrive before the session closes.
 			time.Sleep(300 * time.Millisecond)
 			c.Send(proto.Msg{Type: proto.TClose, SID: in.SID})
@@ -181,6 +188,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	}
 	if ok, wait := h.lock.Begin(in.Src); !ok {
 		logf("connection from %s refused: too many wrong passwords", in.From)
+		refused = true
 		send(packet{K: pkFail, Err: "locked", Wait: int(wait.Seconds()) + 1})
 		return
 	}
@@ -195,6 +203,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	proof, keys, err := st.Verify(proof)
 	if err != nil {
 		logf("connection from %s refused: wrong password", in.From)
+		refused = true
 		send(packet{K: pkFail, Err: "password"})
 		return
 	}
@@ -209,12 +218,15 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	h.mu.Unlock()
 	if old != nil {
 		if old.from != in.From {
+			logf("connection from %s refused: busy", in.From)
+			refused = true
 			send(packet{K: pkFail, Err: "busy"})
 			return
 		}
 		// The same viewer is coming back. The old connection may yet recover,
 		// so it stays until the new one is there.
 	}
+	at.next("relays")
 	ice := c.ICE
 	if c.Send(proto.Msg{Type: proto.TTurn, SID: in.SID}) == nil {
 		select {
@@ -237,6 +249,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		return
 	}
 	s.setup()
+	at.next("their addresses")
 	sealed, err := p.next(ctx, pkE)
 	if err == nil {
 		b, err = keys.Open(sealed)
@@ -247,6 +260,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		return
 	}
 	theirs := offer.SDP
+	at.next("own addresses")
 	offer.SDP, _, _ = split(theirs, "")
 	if err = s.pc.SetRemoteDescription(offer); err == nil {
 		var ans webrtc.SessionDescription
@@ -262,6 +276,7 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		discard(s.pc)
 		return
 	}
+	at.next(fmt.Sprintf("way (mine %s; theirs %s)", kinds(s.pc.LocalDescription().SDP), kinds(theirs)))
 	select {
 	case <-s.ready:
 	case <-ctx.Done():
@@ -278,11 +293,12 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	h.active = s
 	h.mu.Unlock()
 	established = true
+	at.next("")
 	if old != nil {
 		old.end(false)
-		logf("session with %s goes on, %s", in.From, path(s.pc))
+		logf("session with %s goes on: %v; %s", in.From, &at, way(s.pc))
 	} else {
-		logf("session started by %s, %s", in.From, path(s.pc))
+		logf("session started by %s: %v; %s", in.From, &at, way(s.pc))
 		h.changed(in.From)
 	}
 	go s.run()
@@ -405,6 +421,7 @@ type hostSession struct {
 	from   string
 	email  string // who signed in there, if the server knows
 	pc     *webrtc.PeerConnection
+	began  time.Time
 	ctl    *pipe
 	video  *pipe
 	ready  chan struct{}
@@ -483,7 +500,10 @@ func (s *hostSession) setup() {
 			}
 		})
 	})
+	since := time.Now()
+	s.began = since
 	s.pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		noteStates("host", st, &since)
 		switch st {
 		case webrtc.PeerConnectionStateDisconnected:
 			s.keys.ReleaseAll() // do not leave a key held while the network is out
@@ -625,7 +645,7 @@ func (s *hostSession) end(tell bool) {
 		}
 		s.h.mu.Unlock()
 		if was {
-			logf("session with %s ended", s.from)
+			logf("session with %s ended after %v", s.from, time.Since(s.began).Round(time.Second))
 			s.h.changed("")
 		}
 	})
@@ -650,6 +670,7 @@ type shot struct {
 	cur    int
 	mon    screen.Monitor
 	cursor string
+	took   time.Duration
 }
 
 const keepMonitor = -1 << 30
@@ -680,7 +701,10 @@ func (s *hostSession) capture(want <-chan int, shots chan<- shot) {
 		}
 		var sh shot
 		var img *image.RGBA
-		if img, sh.err = scr.Grab(); sh.err == nil {
+		began := time.Now()
+		img, sh.err = scr.Grab()
+		sh.took = time.Since(began)
+		if sh.err == nil {
 			if bufs[i] == nil || bufs[i].Rect.Size() != img.Rect.Size() {
 				bufs[i] = image.NewRGBA(image.Rect(0, 0, img.Rect.Dx(), img.Rect.Dy()))
 			}
@@ -710,6 +734,15 @@ func (s *hostSession) run() {
 	enc := screen.NewEncoder()
 	quality := qualityFirst
 	line := newPace(time.Now, trip(s.pc))
+	var grabbed, packed time.Duration
+	grabs := 0
+	out := newTally(func() string {
+		n := time.Duration(max(grabs, 1))
+		s := fmt.Sprintf("capture %s and compression %s each of %d, quality %d, line %d KB/s, round trip %s",
+			ms(grabbed/n), ms(packed/n), grabs, quality, int(line.rate()/1000), ms(line.trip()))
+		grabbed, packed, grabs = 0, 0, 0
+		return s
+	})
 	var mons []screen.Monitor
 	curMon := -1
 	cursor := ""
@@ -758,6 +791,11 @@ func (s *hostSession) run() {
 				return
 			}
 			sh, asked = got, false
+			grabbed += sh.took
+			grabs++
+			if s := out.due(); s != "" {
+				logf("sent %s", s)
+			}
 			if paused {
 				continue
 			}
@@ -766,6 +804,7 @@ func (s *hostSession) run() {
 		if sh.err != nil {
 			if !blocked {
 				blocked = true
+				logf("the screen cannot be captured: %v", sh.err)
 				s.keys.ReleaseAll()
 				if s.ctl.sendCtl(Ctl{T: CBlocked, I: 1}) != nil {
 					return
@@ -776,11 +815,13 @@ func (s *hostSession) run() {
 		}
 		if blocked {
 			blocked = false
+			logf("the screen can be captured again")
 			enc.Reset()
 			s.ctl.sendCtl(Ctl{T: CBlocked})
 		}
 		if sh.cur != curMon || !slices.Equal(sh.mons, mons) {
 			mons, curMon = sh.mons, sh.cur
+			logf("showing monitor %d of %d, %dx%d", curMon+1, len(mons), sh.mon.W, sh.mon.H)
 			s.mon.Store(&sh.mon)
 			enc.Reset()
 			if s.ctl.sendCtl(Ctl{T: CMons, Mons: mons, I: curMon}) != nil {
@@ -799,7 +840,9 @@ func (s *hostSession) run() {
 			ask() // running behind: capture the next picture while this one compresses
 		}
 		enc.Moves, enc.PNG = s.moves.Load(), s.png.Load()
+		began := time.Now()
 		f, ok, more, err := enc.Encode(sh.img, quality, room)
+		packed += time.Since(began)
 		switch {
 		case err != nil:
 		case ok:
@@ -819,6 +862,7 @@ func (s *hostSession) run() {
 		if ok {
 			b := f.Marshal()
 			line.sent(f.Seq, len(b))
+			out.add(len(b))
 			if s.video.send(b) != nil {
 				return
 			}

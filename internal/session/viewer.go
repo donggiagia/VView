@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -51,11 +52,16 @@ var noPathAfter = 15 * time.Second
 func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOptions) (_ *Viewer, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
+	var at steps
+	at.next("call")
 	defer func() {
 		if err != nil {
 			c.Close()
 			if ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
 				err = ErrNoPath
+			}
+			if why := context.Cause(ctx); !errors.Is(why, context.Canceled) {
+				logf("connect: %v; %v", &at, err)
 			}
 		}
 	}()
@@ -122,6 +128,7 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 		return k.D, nil
 	}
 
+	at.next("password")
 	st, msgA, err := pake.Start(secret.Normalize(pw), c.ID, target)
 	if err != nil {
 		return nil, err
@@ -156,11 +163,13 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 		}
 		return json.Unmarshal(b, dst)
 	}
+	at.next("relays")
 	var ice []proto.ICE
 	if err = open(&ice); err != nil {
 		return nil, err
 	}
 
+	at.next("own addresses")
 	pc, err := newPeer(ice, false)
 	if err != nil {
 		return nil, err
@@ -235,15 +244,24 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 			o.OnCtl(c)
 		}
 	})
+	seen := newTally(func() string { return "round trip " + ms(trip(pc)) })
 	vid.OnMessage(func(m webrtc.DataChannelMessage) {
 		b, err := video.add(m.Data)
+		if b != nil {
+			seen.add(len(b))
+		}
+		if s := seen.due(); s != "" {
+			logf("received %s", s)
+		}
 		if err != nil {
 			go v.finish(ErrLost)
 		} else if b != nil {
 			o.OnFrame(b)
 		}
 	})
+	since := time.Now()
 	v.pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		noteStates("viewer", st, &since)
 		if o.OnWeak != nil && (st == webrtc.PeerConnectionStateDisconnected || st == webrtc.PeerConnectionStateConnected) {
 			o.OnWeak(st == webrtc.PeerConnectionStateDisconnected)
 		}
@@ -262,10 +280,12 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 	if err = send(packet{K: pkE, D: keys.Seal(b)}); err != nil {
 		return nil, err
 	}
+	at.next("answer")
 	var ans webrtc.SessionDescription
 	if err = open(&ans); err != nil {
 		return nil, err
 	}
+	at.next(fmt.Sprintf("way (mine %s; theirs %s)", kinds(pc.LocalDescription().SDP), kinds(ans.SDP)))
 	var first, late []string
 	ans.SDP, first, late = split(ans.SDP, pc.LocalDescription().SDP)
 	if err = pc.SetRemoteDescription(ans); err != nil {
@@ -284,6 +304,8 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 			return nil, ErrNoPath
 		}
 	}
+	at.next("")
+	logf("connect: %v; %s", &at, way(pc))
 	v.Send(Ctl{T: CCaps, S: capMove + " " + capPNG})
 	go func() { <-v.done; over() }()
 	go func() { // keep the server connection drained for as long as it lives

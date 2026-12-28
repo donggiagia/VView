@@ -38,7 +38,7 @@ async function paint(buf) {
 ws.onmessage = m => {
   if (typeof m.data !== 'string') {
     if (new DataView(m.data).getUint32(0) === 0xFFFFFFFF) return heard(m.data.slice(4));
-    queue = queue.then(() => paint(m.data)).catch(e => console.error(e));
+    queue = queue.then(() => paint(m.data)).catch(oops);
     return;
   }
   const c = JSON.parse(m.data);
@@ -267,7 +267,7 @@ $('sound').onclick = async () => {
       player = new AudioWorkletNode(a, 'sound', { numberOfInputs: 0, outputChannelCount: [2] });
       player.connect(a.destination);
     } catch (e) {
-      console.error(e);
+      oops(e);
       soundOn = false;
       showSound();
       return note(t('Máy này không phát được âm thanh'), 5000);

@@ -29,7 +29,8 @@ type wall struct {
 func RestoreWallpaper(dir string) { newWall(dir).restore() }
 
 func newWall(dir string) *wall {
-	w := &wall{marker: filepath.Join(dir, "wallpaper.off"), status: desktop.Wallpaper, show: desktop.ShowWallpaper}
+	w := &wall{marker: filepath.Join(dir, "wallpaper.off"), status: desktop.Wallpaper}
+	w.show = func(on bool) error { return desktop.ShowWallpaper(on, filepath.Join(dir, "wallpaper.was")) }
 	if os.Getenv("VVIEW_DATA_DIR") != "" { // a trial copy leaves the real desktop alone
 		w.status = func() (bool, error) { return false, nil }
 	}

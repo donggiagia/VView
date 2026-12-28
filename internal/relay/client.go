@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -32,6 +33,8 @@ type Client struct {
 	in   chan proto.Msg
 	ctx  context.Context
 	stop context.CancelFunc
+	once sync.Once
+	why  error
 }
 
 // ServerURL turns what the user typed into a WebSocket URL. A bare domain name
@@ -136,6 +139,7 @@ func (c *Client) read() {
 	for {
 		var m proto.Msg
 		if err := wsjson.Read(c.ctx, c.ws, &m); err != nil {
+			c.end(err)
 			return
 		}
 		select {
@@ -164,7 +168,7 @@ func (c *Client) ping() {
 			err := c.ws.Ping(ctx)
 			cancel()
 			if err != nil {
-				c.Close()
+				c.end(fmt.Errorf("no answer to a ping: %w", err))
 				return
 			}
 		}
@@ -184,8 +188,35 @@ func (c *Client) Send(m proto.Msg) error {
 	return wsjson.Write(ctx, c.ws, m)
 }
 
-// Close ends the connection.
-func (c *Client) Close() {
+func (c *Client) end(why error) {
+	c.once.Do(func() { c.why = why })
 	c.stop()
 	c.ws.CloseNow()
+}
+
+// Close ends the connection.
+func (c *Client) Close() { c.end(errors.New("closed here")) }
+
+// Why is what ended the connection. Ask only once Recv is closed.
+func (c *Client) Why() error {
+	c.once.Do(func() {})
+	return c.why
+}
+
+// Probe says how long it takes to reach a server, without signing in.
+func Probe(ctx context.Context, server string) (time.Duration, error) {
+	addr, err := ServerURL(server)
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	began := time.Now()
+	ws, _, err := websocket.Dial(ctx, addr, nil)
+	if err != nil {
+		return 0, err
+	}
+	took := time.Since(began)
+	ws.CloseNow()
+	return took, nil
 }

@@ -1,0 +1,44 @@
+# Tries VView on a real Ubuntu 24.04 with an Xfce desktop that nobody sees.
+name: linux
+on:
+  push:
+    branches: [linux, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  xfce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install a desktop
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+            xvfb xauth x11-utils x11-xserver-utils xfce4-session xfwm4 xfdesktop4 xfce4-panel xfce4-notifyd xfconf thunar \
+            dbus-x11 pulseaudio pulseaudio-utils xclip xdotool xterm imagemagick fonts-noto-core fonts-noto-cjk fonts-dejavu-core
+      - name: Build
+        env: {CGO_ENABLED: "0"}
+        run: |
+          go vet ./...
+          mkdir -p out
+          go build -trimpath -ldflags "-s -w -X vview/internal/about.DefaultServer=ws://127.0.0.1:18750/ws" -o out/vview ./cmd/vview
+          go build -o out/ ./tools/e2e ./cmd/vview-server
+          go run ./tools/deb out/vview out
+      - name: Install the package
+        run: sudo apt-get install -yq ./out/vview_*_amd64.deb && ldd --version | head -1 && desktop-file-validate /usr/share/applications/vview.desktop || true
+      - name: Unit tests
+        env: {CGO_ENABLED: "0"}
+        run: xvfb-run -a -s "-screen 0 1280x800x24" env VVIEW_LIVE=1 go test ./...
+      - name: The program itself
+        run: bash tools/e2e/linux.sh out shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 3

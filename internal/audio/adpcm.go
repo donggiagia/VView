@@ -4,7 +4,13 @@
 // 400 kbit/s, no noticeable work, and simple enough to undo in the page.
 package audio
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"errors"
+)
+
+// ErrNoDevice means the machine has nothing to play sound on.
+var ErrNoDevice = errors.New("Máy kia không có thiết bị phát âm thanh")
 
 const (
 	Rate     = 48000

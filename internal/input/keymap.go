@@ -30,3 +30,47 @@ var scancodes = map[string]uint16{
 	"Insert": ext | 0x52, "Delete": ext | 0x53, "MetaLeft": ext | 0x5B, "MetaRight": ext | 0x5C,
 	"ContextMenu": ext | 0x5D,
 }
+
+// evdev has the Linux key codes of the keys whose scancodes start with E0.
+// All other keys up to F12 have the same number in both worlds.
+var evdev = map[uint16]uint8{
+	0x1C: 96, 0x1D: 97, 0x35: 98, 0x37: 99, 0x38: 100, 0x45: 69, 0x47: 102, 0x48: 103, 0x49: 104, 0x4B: 105, 0x4D: 106,
+	0x4F: 107, 0x50: 108, 0x51: 109, 0x52: 110, 0x53: 111, 0x5B: 125, 0x5C: 126, 0x5D: 127,
+}
+
+// xKeycode is the number X11 has for a key, or 0.
+func xKeycode(code string) uint8 {
+	const offset = 8 // X leaves the first ones out
+	sc, ok := scancodes[code]
+	switch {
+	case !ok:
+		return 0
+	case sc&ext != 0:
+		if k := evdev[sc&^ext]; k != 0 {
+			return k + offset
+		}
+		return 0
+	case sc <= 0x58:
+		return uint8(sc) + offset
+	case sc >= 0x64 && sc <= 0x6E: // F13 to F23
+		return uint8(sc-0x64) + 183 + offset
+	case sc == 0x76: // F24
+		return 194 + offset
+	}
+	return 0
+}
+
+// keysym is what X11 calls a character.
+func keysym(r rune) uint32 {
+	switch {
+	case r == '\n' || r == '\r':
+		return 0xff0d // Return
+	case r == '\t':
+		return 0xff09
+	case r < 0x20 || (r >= 0x7f && r < 0xa0):
+		return 0
+	case r < 0x100:
+		return uint32(r)
+	}
+	return 0x01000000 | uint32(r)
+}

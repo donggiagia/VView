@@ -3,7 +3,7 @@ package screen
 import "testing"
 
 func TestGDIGrab(t *testing.T) {
-	s, err := NewGDI()
+	s, err := New()
 	if err != nil {
 		t.Skip(err)
 	}
@@ -25,7 +25,7 @@ func TestGDIGrab(t *testing.T) {
 }
 
 func BenchmarkGDIGrab(b *testing.B) {
-	s, err := NewGDI()
+	s, err := New()
 	if err != nil {
 		b.Skip(err)
 	}
