@@ -35,6 +35,7 @@ jobs:
         env: {CGO_ENABLED: "0"}
         run: xvfb-run -a -s "-screen 0 1280x800x24" env VVIEW_LIVE=1 go test ./...
       - name: The program itself
+        if: success() || failure()
         run: bash tools/e2e/linux.sh out shots
       - uses: actions/upload-artifact@v4
         if: always()

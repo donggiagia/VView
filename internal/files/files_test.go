@@ -3,6 +3,7 @@ package files
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -70,7 +71,11 @@ func TestReplacesOnlyWhenAsked(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "mới" {
 		t.Fatalf("not replaced when asked to: %q", b)
 	}
-	if z, err := os.ReadFile(filepath.Join(dir, "a.txt:Zone.Identifier")); err != nil || !strings.Contains(string(z), "ZoneId=3") {
+	if runtime.GOOS != "windows" {
+		if st, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil || st.Mode().Perm() != 0o644 {
+			t.Errorf("rights: %v %v", st.Mode(), err)
+		}
+	} else if z, err := os.ReadFile(filepath.Join(dir, "a.txt:Zone.Identifier")); err != nil || !strings.Contains(string(z), "ZoneId=3") {
 		t.Errorf("not marked as coming from elsewhere: %v", err)
 	}
 }
