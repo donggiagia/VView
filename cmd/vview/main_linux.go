@@ -39,7 +39,7 @@ func dataDir() string {
 // special plays the parts that only Linux has, and says whether it did.
 func special(role, _, dir string) bool {
 	signal.Ignore(syscall.SIGHUP) // closing the terminal VView was started from
-	if role == "" && len(os.Args) == 2 && os.Args[1] == "--check" {
+	if checking {
 		os.MkdirAll(dir, 0o700)
 		check(dir)
 		return true

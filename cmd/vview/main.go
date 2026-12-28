@@ -30,12 +30,17 @@ func openLog(dir string) {
 	debug.SetCrashOutput(w.File(), debug.CrashOptions{})
 }
 
+var checking bool // instead of running, on Linux
+
 func main() {
 	role := flag.String("role", "", "internal")
 	hidden := flag.Bool("hidden", false, "start in the notification area")
 	restarted := flag.Bool("restarted", false, "internal")
 	adopt := flag.Int("adopt", 0, "internal")
 	owner := flag.String("owner", "", "internal")
+	if runtime.GOOS == "linux" {
+		flag.BoolVar(&checking, "check", false, "try everything VView needs from this system and write down the result")
+	}
 	flag.Parse()
 	ui.PrepareProcess()
 	dir := dataDir()

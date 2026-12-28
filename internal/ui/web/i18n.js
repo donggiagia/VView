@@ -2,6 +2,8 @@
 // Text is written in Vietnamese, here as in the Go code. words.js, made by
 // internal/i18n, has it in the other languages.
 let lang = LANG;
+const GTK = !/Chrome/.test(navigator.userAgent); // WebKitGTK, on Linux
+document.documentElement.classList.toggle('gtk', GTK);
 const LOCALE = { zh: 'zh-Hans' };
 
 function t(key, ...args) {

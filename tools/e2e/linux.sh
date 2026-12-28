@@ -8,7 +8,7 @@ if [ -z "$INSIDE" ]; then
   export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
   mkdir -p "$HOME/Downloads" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
   Xvfb :77 -screen 0 1280x800x24 -nolisten tcp >"$W/x.log" 2>&1 & X=$!
-  export X
+  export XSERVER=$X
   sleep 1
   dbus-run-session -- bash "$0"; code=$?
   kill $X 2>/dev/null
@@ -60,6 +60,8 @@ echo "== being controlled"
 xfconf-query -c xfce4-desktop -l | grep image-style | head -4
 W0=$(xfconf-query -c xfce4-desktop -lv | grep image-style | sort)
 : >typed.txt
+# What the pointer does, by places in the main window.
+at() { eval "$(xdotool getwindowgeometry --shell "$1" | sed 's/^/G/')"; xdotool mousemove $((GX + $2)) $((GY + $3)) click 1; }
 xterm -geometry 90x24+350+250 -title typing -fa "Noto Sans Mono" -e "cat >$W/typed.txt" &
 sleep 1.5
 "$B/e2e" use $S "$D" "$SHOTS/2-seen-by-viewer.png" 6 >use.txt 2>&1 &
@@ -88,12 +90,24 @@ mkdir -p "$W/peer"
 sleep 4; shot 3-chat-and-question
 xdotool search --onlyvisible --name "" getwindowname %@ 2>/dev/null | sort | uniq -c | head -20
 Q=$(xdotool search --onlyvisible --name "^VView$" | tail -1)
-[ -n "$Q" ] && xdotool windowactivate --sync "$Q" && xdotool key --window 0 Left && xdotool key Return
+[ -n "$Q" ] && xdotool windowactivate --sync "$Q" && at "$Q" 120 195
 sleep 2; shot 4-where-to
 xdotool key Return
 sleep 2; shot 5-file-here
 F=$(find "$HOME" -name "báo cáo*" | head -1); is "file saved: $F" test "$(cat "$F" 2>/dev/null)" = "hello world"
-kill $T; sleep 1
+C=$(xdotool search --onlyvisible --name "VView – Chat" | tail -1)
+xdotool windowactivate --sync "$C"; at "$C" 302 39; sleep 1.5; shot 5-tucked
+eval "$(xdotool getwindowgeometry --shell "$C")"; is "chat put away at the edge: $WIDTH x $HEIGHT at $X,$Y" test "$WIDTH" -le 40 -a "$X" -ge 1230
+at "$C" 14 40; sleep 1.5; shot 5-back
+eval "$(xdotool getwindowgeometry --shell "$C")"; is "and back: $WIDTH x $HEIGHT at $X,$Y" test "$WIDTH" -ge 300 -a "$((X + WIDTH))" -le 1280
+kill $T 2>/dev/null; sleep 1
+vview; soon seen "^VView 0"; sleep 1.5
+M=$(xdotool search --onlyvisible --name "^VView 0" | tail -1); xdotool windowactivate --sync "$M"
+at "$M" 810 456; sleep 1; at "$M" 290 375; sleep 5; shot 5-about
+R=$(ls "$HOME"/Downloads/VView-log-*.txt 2>/dev/null | head -1); is "log saved: $R" test -s "$R"
+cp "$R" "$SHOTS/saved-log.txt"
+xdotool windowminimize "$M"; sleep 1.5
+is "minimizing puts it in the tray" gone "^VView 0"
 
 echo "== staying alive"
 kill -9 "$(pgrep -f -- 'vview --role=core' | head -1)"
@@ -115,22 +129,22 @@ sleep 4; shot 6-viewer-question
 V=$(xdotool search --onlyvisible --name "^VView [0-9][0-9][0-9] " | tail -1)
 xdotool windowactivate --sync "$V"; xdotool key Return
 sleep 2; shot 7-viewer
-eval "$(xdotool getwindowgeometry --shell "$V")"
-xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT / 2)) click 1; sleep .5
+at "$V" 590 300; sleep .5
 xdotool key a; xdotool key shift+b; xdotool key F5; xdotool click 4; sleep 1.5
 cat host.txt | grep -v "T:m " | tail -20
 is "keys reach the other machine" grep -q "input.*Code:KeyA Down:true" host.txt
 is "clicks too" grep -q "input {T:b" host.txt
 is "the wheel too" grep -q "input {T:w" host.txt
 shot 8-viewer-after
-xdotool key --window "$V" alt+F4; sleep 1.5; shot 9-leaving
+at "$V" $((GWIDTH - 10)) -14; sleep 1.5; shot 9-leaving
+is "closing asks first" xdotool getwindowname "$V"
 
 echo "== the end"
 cp "$D/vview.log" "$SHOTS/"
 [ -f "$W/v/V/vview.log" ] && cp "$W/v/V/vview.log" "$SHOTS/viewer.log"
-kill $X; sleep 5
+kill $XSERVER; sleep 5
 is "gone with the desktop" test "$(pgrep -x vview | wc -l)" = 0
-pgrep -af vview
+pgrep -af vview; grep -v "^==" "$W/xfce.log" | grep -i "vview" | head
 tail -5 "$D/vview.log"
 echo "== log"; cat "$SHOTS/vview.log"
 echo "$fails failed"

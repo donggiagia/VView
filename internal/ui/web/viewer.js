@@ -303,7 +303,9 @@ canvas.addEventListener('wheel', e => {
   if (!live) return;
   e.preventDefault();
   const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1.2;
-  input({ t: 'w', dx: Math.round(e.deltaX * k), dy: Math.round(e.deltaY * k) });
+  // How far WebKitGTK scrolls depends on the window, so go by its notches.
+  const by = (d, w) => GTK && w && w % 120 === 0 ? Math.sign(d) * Math.abs(w) : Math.round(d * k);
+  input({ t: 'w', dx: by(e.deltaX, e.wheelDeltaX), dy: by(e.deltaY, e.wheelDeltaY) });
 }, { passive: false });
 addEventListener('contextmenu', e => { if (!e.target.closest('.talk')) e.preventDefault(); });
 
