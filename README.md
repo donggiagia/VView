@@ -4,6 +4,15 @@ Xem và điều khiển máy tính từ xa bằng ID và mật khẩu. Đây là
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
+## Tải về
+
+| Hệ điều hành | Tệp tải về (bản 0.4.0) |
+|---|---|
+| Windows 10/11 64-bit | [VView-Setup-0.4.0.exe](https://github.com/donggiagia/VView/releases/download/v0.4.0/VView-Setup-0.4.0.exe) |
+| Xubuntu/Ubuntu 24.04 64-bit, màn hình X11 | [vview_0.4.0_amd64.deb](https://github.com/donggiagia/VView/releases/download/v0.4.0/vview_0.4.0_amd64.deb) |
+
+Các bản khác và mã kiểm tra SHA-256: [trang phát hành](https://github.com/donggiagia/VView/releases/). Cách cài ở hai phần **Cài đặt và gỡ** (Windows) và **Trên Xubuntu và Ubuntu** bên dưới.
+
 ## Có gì trong thư mục `dist`
 
 | Tệp | Dùng để |

@@ -67,6 +67,7 @@ Cập nhật lần cuối: 2026-12-28
   - `vview --check` thử mọi thứ app cần và ghi kết quả ra tệp;
   - mỗi lần đẩy mã, GitHub Actions cài tệp `.deb` lên Ubuntu 24.04 có desktop Xfce rồi thử: tự kiểm tra, xem và gõ tiếng Việt, chép dán, âm thanh, ẩn ảnh nền, chat, nhận file, thu khung chat, tự mở lại khi bị tắt ngang, điều khiển máy khác, thoát khi đăng xuất. Lần chạy cuối đạt hết.
 - **Bản 0.4.0, nhật ký lỗi** cho cả hai hệ: ghi từng bước kết nối, đường đi, lúc mạng im hoặc đứt, tốc độ mỗi phút, đổi mạng, máy ngủ, lỗi của trang. Nút **Lưu nhật ký lỗi** trong **Giới thiệu** gom thành một tệp; ID chỉ còn ba số cuối, IP, email và tên người dùng được che.
+- **Đã đăng bản 0.4.0 lên [GitHub Releases](https://github.com/donggiagia/VView/releases/)** cho mọi người tải: tệp cài đặt Windows và tệp `.deb`.
 - **Sửa `vview-server`:** máy vừa nhận ID có thể bị báo "không trực tuyến" trong tích tắc. Máy chủ Cloudflare không bị.
 - **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
