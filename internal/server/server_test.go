@@ -115,6 +115,23 @@ func TestSameKeyKeepsID(t *testing.T) {
 	}
 }
 
+// A machine that knows its ID can be called: nobody may hear "offline" then.
+func TestOnlineOnceWelcome(t *testing.T) {
+	url, s := start(t, Options{})
+	if s.hosts == nil {
+		t.Skip("looks inside this server")
+	}
+	for range 29 {
+		id := join(t, url, newKey(), proto.RoleHost).id
+		s.mu.Lock()
+		on := s.hosts[id] != nil
+		s.mu.Unlock()
+		if !on {
+			t.Fatal("welcomed before it could be called")
+		}
+	}
+}
+
 func TestBadSignatureRejected(t *testing.T) {
 	url, _ := start(t, Options{})
 	if _, m := raw(t, url, newKey(), newKey(), proto.RoleHost); m.Err != proto.ErrAuth {

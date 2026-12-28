@@ -179,10 +179,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &conn{ws: ws, src: src, out: make(chan proto.Msg, 128), stop: cancel}
-	if !s.authenticate(ctx, c) {
+	wel, ok := s.authenticate(ctx, c)
+	if !ok {
 		return
 	}
-	go c.writeLoop(ctx)
+	c.send(wel) // waits in line until the machine can be called
 	if c.role == proto.RoleHost {
 		s.mu.Lock()
 		old := s.hosts[c.id]
@@ -194,6 +195,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		s.logf("host %s online", c.id)
 	}
 	defer s.drop(c)
+	go c.writeLoop(ctx)
 	msgs := newLimiter(600, 10*time.Second)
 	for {
 		var m proto.Msg
@@ -207,16 +209,17 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) authenticate(ctx context.Context, c *conn) bool {
+// authenticate finds out who is calling and returns the answer to give.
+func (s *Server) authenticate(ctx context.Context, c *conn) (wel proto.Msg, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	fail := func(code string) bool {
+	fail := func(code string) (proto.Msg, bool) {
 		wsjson.Write(ctx, c.ws, proto.Msg{Type: proto.TError, Err: code})
-		return false
+		return proto.Msg{}, false
 	}
 	var h proto.Msg
 	if wsjson.Read(ctx, c.ws, &h) != nil {
-		return false
+		return wel, false
 	}
 	if h.Type != proto.THello || (h.Role != proto.RoleHost && h.Role != proto.RoleViewer) {
 		return fail(proto.ErrBad)
@@ -224,17 +227,17 @@ func (s *Server) authenticate(ctx context.Context, c *conn) bool {
 	nonce := make([]byte, 32)
 	rand.Read(nonce)
 	if wsjson.Write(ctx, c.ws, proto.Msg{Type: proto.TChallenge, Nonce: nonce}) != nil {
-		return false
+		return wel, false
 	}
 	var a proto.Msg
 	if wsjson.Read(ctx, c.ws, &a) != nil {
-		return false
+		return wel, false
 	}
 	if a.Type != proto.TAuth || !proto.VerifyAuth(h.Pub, nonce, a.Sig, h.Role) {
 		return fail(proto.ErrAuth)
 	}
-	id, ok := s.store.lookup(h.Pub)
-	if !ok {
+	id, known := s.store.lookup(h.Pub)
+	if !known {
 		if !s.newID.allow(c.src) {
 			return fail(proto.ErrRate)
 		}
@@ -245,11 +248,11 @@ func (s *Server) authenticate(ctx context.Context, c *conn) bool {
 		}
 	}
 	c.id, c.role = id, h.Role
-	wel := proto.Msg{Type: proto.TWelcome, ID: id}
+	wel = proto.Msg{Type: proto.TWelcome, ID: id}
 	if s.turn != nil {
 		wel.ICE = s.turn.stun()
 	}
-	return wsjson.Write(ctx, c.ws, wel) == nil
+	return wel, true
 }
 
 func (c *conn) send(m proto.Msg) {

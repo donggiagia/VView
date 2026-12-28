@@ -8,7 +8,7 @@ Tài liệu này mô tả bản 0.3.0. Đây là kết quả tự rà soát, ch�
 - **Thông tin thiết lập kết nối được mã hóa** bằng khóa sinh ra từ bước trên (HKDF, ChaCha20-Poly1305). Máy chủ chỉ chuyển gói kín, không sửa được để chen vào giữa.
 - **Hình, phím, âm thanh, chat và file** đi trong kênh WebRTC đã mã hóa (DTLS). Khi phải chuyển tiếp qua TURN, máy chuyển tiếp cũng chỉ thấy dữ liệu đã mã hóa.
 - **ID gắn với khóa riêng của từng máy.** Máy khác không nhận được ID đó nếu không có khóa. Chữ ký đăng nhập máy chủ gắn với tên máy chủ, nên máy chủ này không dùng lại được chữ ký ở máy chủ khác.
-- **Khóa và mật khẩu đã lưu** được mã hóa bằng DPAPI, gắn với tài khoản Windows đang dùng.
+- **Khóa và mật khẩu đã lưu** được mã hóa bằng DPAPI, gắn với tài khoản Windows đang dùng. **Trên Linux không có lớp mã hóa này:** tệp chỉ được bảo vệ bằng quyền 0600, nên `root` hoặc người cầm ổ đĩa đọc được. Hãy bật mã hóa ổ đĩa nếu máy có thể bị lấy đi.
 
 ## Đã sửa trong lần rà soát này
 

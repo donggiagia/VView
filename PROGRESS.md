@@ -59,6 +59,15 @@ Cập nhật lần cuối: 2026-12-28
   | Hình mỗi giây khi cuộn | 2,6 → 19,7 | 0,5 → 7–14 |
 
   Mất mạng 4, 10 và 20 giây: phiên vẫn sống, hình đúng lại sau 1–2 giây. Ở bản 0.3.4, mất 25 giây thì phiên chết.
+- **Đo với máy chủ thật** (bản 0.3.5, 8 lần): hình đầu tiên hiện sau 2,0–2,4 giây khi nối thẳng, 3,9–4,2 giây khi qua chuyển tiếp.
+- **Bản 0.4.0, Linux X11** cho Xubuntu/Ubuntu 24.04:
+  - cùng chức năng với bản Windows, trừ màn hình đăng nhập, màn hình khóa và Ctrl+Alt+Del; hai hệ điều khiển được lẫn nhau;
+  - viết không dùng cgo nên biên dịch được từ Windows; hình lấy bằng XShm, chuột phím bằng XTest, cửa sổ bằng GTK 3 và WebKitGTK 4.1, âm thanh bằng `parec`;
+  - một tệp `.deb` (khoảng 7 MB), `build.ps1` tạo luôn;
+  - `vview --check` thử mọi thứ app cần và ghi kết quả ra tệp;
+  - mỗi lần đẩy mã, GitHub Actions cài tệp `.deb` lên Ubuntu 24.04 có desktop Xfce rồi thử: tự kiểm tra, xem và gõ tiếng Việt, chép dán, âm thanh, ẩn ảnh nền, chat, nhận file, thu khung chat, tự mở lại khi bị tắt ngang, điều khiển máy khác, thoát khi đăng xuất. Lần chạy cuối đạt hết.
+- **Bản 0.4.0, nhật ký lỗi** cho cả hai hệ: ghi từng bước kết nối, đường đi, lúc mạng im hoặc đứt, tốc độ mỗi phút, đổi mạng, máy ngủ, lỗi của trang. Nút **Lưu nhật ký lỗi** trong **Giới thiệu** gom thành một tệp; ID chỉ còn ba số cuối, IP, email và tên người dùng được che.
+- **Sửa `vview-server`:** máy vừa nhận ID có thể bị báo "không trực tuyến" trong tích tắc. Máy chủ Cloudflare không bị.
 - **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
 - **Thử app thật trên desktop ẩn** (`tools/e2e`, lệnh `desk` và tệp `page.js`), không chiếm màn hình của người đang dùng máy.
@@ -70,7 +79,10 @@ Cập nhật lần cuối: 2026-12-28
 
 ## Chưa thử được
 
-- Bản 0.3.5 trên hai máy thật và mạng thật.
+- Bản 0.3.5 và 0.4.0 trên hai máy thật và mạng thật.
+- Bản Linux trên máy Xubuntu thật: card màn hình thật, nhiều màn hình, bàn phím tiếng Việt (ibus, fcitx), màn hình khóa, tự chạy sau khi đăng nhập, khởi động lại từ xa.
+- Windows và Linux nối trực tiếp với nhau: từng bên mới thử với bộ thử dùng chung mã, chưa có hai máy thật.
+- Bấm nút **Lưu nhật ký lỗi** trên Windows: phần ghi tệp đã thử, chưa bấm nút thật.
 - Ẩn ảnh nền trên desktop thật: mới đọc trạng thái ảnh nền của máy phát triển, phần tắt và bật mới thử với bản giả.
 - Dịch vụ Windows với hộp thoại UAC, với màn hình đăng nhập sau khi khởi động lại, và trên máy chưa có chính sách cho Ctrl+Alt+Del (`SoftwareSASGeneration`).
 - Đăng nhập bằng tài khoản Google và Microsoft thật, và email gửi thật. Mới thử với nhà cung cấp giả và máy chủ tại chỗ.
@@ -86,6 +98,6 @@ Cập nhật lần cuối: 2026-12-28
 
 1. Cài dịch vụ lên một máy đang bật UAC, thử hộp thoại UAC và khởi động lại từ xa.
 2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
-3. Cài bản 0.3.5 trên **cả hai** máy thật rồi xem tốc độ. Nếu còn mất kết nối, xem `vview.log` của cả hai máy: có ghi nối thẳng hay qua chuyển tiếp, và im bao lâu.
+3. Cài bản 0.4.0 trên các máy thật, gồm máy Xubuntu (chạy `vview --check` trước). Nếu còn mất kết nối, lấy tệp từ nút **Lưu nhật ký lỗi** của **cả hai** máy.
 4. Nếu xem phim hay hình động nhiều: truyền bằng H.264 (Media Foundation và WebCodecs). Chữ và cửa sổ thì cách hiện tại đã nhẹ.
-5. Chưa làm: bản Linux X11. Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).
+5. Bản Linux chạy ổn trên máy Xubuntu rồi mới tính tới Wayland (Ubuntu thường). Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).

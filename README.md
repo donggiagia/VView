@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.5, chỉ chạy trên Windows 10/11 64-bit.
+Xem và điều khiển máy tính từ xa bằng ID và mật khẩu. Đây là bản 0.4.0, chạy trên Windows 10/11 64-bit và Xubuntu/Ubuntu 24.04 64-bit với màn hình X11. Windows và Linux điều khiển được lẫn nhau.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -10,6 +10,7 @@ Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. �
 |---|---|
 | `VView-Setup-<phiên bản>.exe` | Tệp cài đặt, tạo biểu tượng VView ngoài desktop |
 | `vview.exe` | Cùng app đó, chạy thẳng không cần cài |
+| `vview_<phiên bản>_amd64.deb` | Tệp cài đặt cho Xubuntu và Ubuntu |
 | `vview-server.exe` | Máy chủ trung gian để thử trong mạng nội bộ, giúp hai máy tìm thấy nhau |
 | `SHA256SUMS.txt` | Mã kiểm tra để biết tệp có bị sửa hay không |
 
@@ -18,6 +19,36 @@ Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. �
 Mở `VView-Setup-<phiên bản>.exe` rồi bấm **Có**. App được cài cho tài khoản Windows đang dùng, không cần quyền quản trị, có biểu tượng ngoài desktop và trong menu Start, rồi tự mở. ID, mật khẩu và các máy đã lưu của bản đang dùng vẫn giữ nguyên.
 
 Gỡ trong **Settings > Apps** của Windows. App hỏi riêng có xóa luôn ID, mật khẩu và các máy đã lưu không, mặc định là **Không**.
+
+## Trên Xubuntu và Ubuntu
+
+Mở Terminal trong thư mục chứa tệp `.deb` rồi chạy:
+
+```bash
+sudo apt install ./vview_0.4.0_amd64.deb
+```
+
+Lệnh này tự tải các thư viện còn thiếu. Sau đó mở **VView** trong menu ứng dụng. Cập nhật bằng đúng lệnh trên với tệp mới, rồi **Thoát** VView và mở lại. Gỡ bằng `sudo apt remove vview`; ID, mật khẩu và các máy đã lưu vẫn còn trong `~/.local/share/VView`.
+
+Kiểm tra máy có đủ những gì VView cần hay không:
+
+```bash
+vview --check
+```
+
+Lệnh này thử màn hình, chuột phím, bảng tạm, âm thanh, khay, cửa sổ và mạng trong khoảng 20 giây, rồi ghi kết quả vào tệp `VView-log-….txt` trong thư mục đang đứng.
+
+Khác với bản Windows:
+
+- Chỉ chạy khi đăng nhập bằng phiên **X11** (Xubuntu 24.04 mặc định là X11). Ubuntu thường mặc định dùng Wayland: ở màn hình đăng nhập, bấm hình bánh răng và chọn **Ubuntu on Xorg**.
+- Không điều khiển được màn hình đăng nhập và màn hình khóa. Sau khi khởi động lại từ xa phải có người đăng nhập tại máy.
+- Mật khẩu và khóa lưu trên máy **không được mã hóa**, chỉ được bảo vệ bằng quyền tệp: tài khoản khác không đọc được, nhưng ai có quyền `root` hoặc cầm ổ đĩa thì đọc được.
+
+## Khi gặp lỗi: gửi nhật ký
+
+Trên **cả hai máy**, bấm **Giới thiệu** rồi **Lưu nhật ký lỗi**. App tạo một tệp `VView-log-….txt` trong thư mục Downloads và mở thư mục đó. Gửi hai tệp này cho người hỗ trợ, kèm giờ xảy ra lỗi.
+
+Trong tệp có: phiên bản, thông tin hệ điều hành và loại mạng, địa chỉ máy chủ VView, từng bước kết nối mất bao lâu, nối thẳng hay qua chuyển tiếp, lúc nào mạng im hoặc đứt, tốc độ mỗi phút, và lỗi của app. **Không có** mật khẩu, nội dung chat, phím đã gõ, nội dung sao chép và tên file. ID chỉ ghi ba số cuối, địa chỉ IP, email và tên người dùng được che.
 
 ## Dùng qua Internet
 
@@ -145,7 +176,7 @@ Windows có thể giấu biểu tượng sau mũi tên **^** ở khay. Kéo nó 
 - Màn hình khóa và Ctrl+Alt+Del đã thử trên Windows 10 thật. Hộp thoại UAC và màn hình đăng nhập sau khi khởi động lại chưa thử trên máy thật.
 - Máy không cài dịch vụ thì không điều khiển được các màn hình đó, và Windows cũng không cho VView điều khiển cửa sổ đang chạy quyền quản trị.
 - Dịch vụ chỉ phục vụ tài khoản Windows đã cài nó và màn hình thật của máy, không phục vụ phiên Remote Desktop.
-- Chưa có bản Linux.
+- Bản Linux mới chạy với X11, chưa có Wayland, chưa có bản cho máy ARM.
 - App gồm hai tiến trình trông chừng nhau. Nếu cả hai bị tắt cùng một lúc thì phải mở lại bằng tay.
 - Chưa có chữ ký số nên Windows SmartScreen có thể cảnh báo khi mở lần đầu. Chỉ chạy tệp lấy từ nguồn của bạn và đối chiếu với `SHA256SUMS.txt`.
 - Nếu gõ tiếng Việt bị lặp dấu, tắt Unikey ở một trong hai máy.
@@ -156,10 +187,10 @@ Windows có thể giấu biểu tượng sau mũi tên **^** ở khay. Kéo nó 
 - Mật khẩu không gửi qua mạng và không ghi vào nhật ký. Hai máy dùng CPace để chứng minh cùng biết mật khẩu, máy chủ không đọc được hình ảnh và phím gõ.
 - Nhập sai 5 lần thì tạm khóa kết nối.
 - Mô tả đầy đủ, các điểm đã sửa và rủi ro còn lại: [docs/BAO-MAT.md](docs/BAO-MAT.md).
-- Mật khẩu lưu trên máy được mã hóa bằng DPAPI, chỉ tài khoản Windows đó mở được.
+- Mật khẩu lưu trên máy Windows được mã hóa bằng DPAPI, chỉ tài khoản Windows đó mở được. Trên Linux chỉ có quyền tệp bảo vệ, yếu hơn.
 - Thư viện CPace đang dùng (`filippo.io/cpace`) còn ở mức thử nghiệm và chưa được kiểm định độc lập. Nên thay hoặc kiểm định trước khi phát hành rộng rãi.
 
-Cấu hình và nhật ký `vview.log` nằm trong `%LOCALAPPDATA%\VView`.
+Cấu hình và nhật ký `vview.log` nằm trong `%LOCALAPPDATA%\VView`, trên Linux là `~/.local/share/VView`.
 
 ## Tự biên dịch
 
@@ -169,4 +200,6 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.5` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.4.0` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+
+Lệnh này tạo luôn bản Linux và tệp `.deb`, không cần máy Linux. Mỗi lần đẩy mã lên GitHub, bản Linux được cài và chạy thử trên Ubuntu 24.04 với desktop Xfce (`.github/workflows/linux.yml`).
