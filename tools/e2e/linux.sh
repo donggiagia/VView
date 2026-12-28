@@ -27,6 +27,8 @@ cores() { pgrep -f -- "vview --role=core" | wc -l; }
 D=$HOME/.local/share/VView
 S=ws://127.0.0.1:18750/ws
 cd "$W"
+# What the pointer does, by places in the main window.
+at() { xdotool mousemove --window "$1" $2 $3 click 1; }
 
 pulseaudio --start --exit-idle-time=-1 2>/dev/null
 pactl load-module module-null-sink sink_name=quiet >/dev/null; pactl set-default-sink quiet
@@ -42,7 +44,7 @@ sleep 1
 shot 0-desktop
 
 echo "== self-check"
-vview --check >check.txt 2>&1; echo "exit $?"; cat check.txt
+GST_DEBUG=2 vview --check >check.txt 2>&1; echo "exit $?"; cat check.txt
 is "the check finds nothing wrong" grep -q "Everything works" check.txt
 cp VView-log-*.txt "$SHOTS/" 2>/dev/null
 
@@ -56,12 +58,21 @@ is "data folder is private" test "$(stat -c %a "$D")" = 700
 vview; sleep 1
 is "a second start does not stay" test "$(cores)" = 1
 
+echo "== the log button and the tray"
+vview; soon seen "^VView 0"; sleep 1.5
+M=$(xdotool search --onlyvisible --name "^VView 0" | tail -1); xdotool windowactivate --sync "$M"
+at "$M" 810 456; sleep 1; at "$M" 290 375; sleep 5; shot 5-about
+R=$(ls "$HOME"/Downloads/VView-log-*.txt 2>/dev/null | head -1); is "log saved: $R" test -s "$R"
+cp "$R" "$SHOTS/saved-log.txt"
+xdotool windowminimize "$M"; sleep 1.5
+is "minimizing puts it in the tray" gone "^VView 0"
+
+vview; is "opened again" soon seen "^VView 0"
+
 echo "== being controlled"
 xfconf-query -c xfce4-desktop -l | grep image-style | head -4
 W0=$(xfconf-query -c xfce4-desktop -lv | grep image-style | sort)
 : >typed.txt
-# What the pointer does, by places in the main window.
-at() { eval "$(xdotool getwindowgeometry --shell "$1" | sed 's/^/G/')"; xdotool mousemove $((GX + $2)) $((GY + $3)) click 1; }
 xterm -geometry 90x24+350+250 -title typing -fa "Noto Sans Mono" -e "cat >$W/typed.txt" &
 sleep 1.5
 "$B/e2e" use $S "$D" "$SHOTS/2-seen-by-viewer.png" 6 >use.txt 2>&1 &
@@ -89,6 +100,7 @@ echo "== chat and a file"
 mkdir -p "$W/peer"
 sleep 4; shot 3-chat-and-question
 xdotool search --onlyvisible --name "" getwindowname %@ 2>/dev/null | sort | uniq -c | head -20
+xdotool search --onlyvisible --name "^VView$" | while read -r q; do xdotool getwindowgeometry "$q"; done
 Q=$(xdotool search --onlyvisible --name "^VView$" | tail -1)
 [ -n "$Q" ] && xdotool windowactivate --sync "$Q" && at "$Q" 120 195
 sleep 2; shot 4-where-to
@@ -101,13 +113,6 @@ eval "$(xdotool getwindowgeometry --shell "$C")"; is "chat put away at the edge:
 at "$C" 14 40; sleep 1.5; shot 5-back
 eval "$(xdotool getwindowgeometry --shell "$C")"; is "and back: $WIDTH x $HEIGHT at $X,$Y" test "$WIDTH" -ge 300 -a "$((X + WIDTH))" -le 1280
 kill $T 2>/dev/null; sleep 1
-vview; soon seen "^VView 0"; sleep 1.5
-M=$(xdotool search --onlyvisible --name "^VView 0" | tail -1); xdotool windowactivate --sync "$M"
-at "$M" 810 456; sleep 1; at "$M" 290 375; sleep 5; shot 5-about
-R=$(ls "$HOME"/Downloads/VView-log-*.txt 2>/dev/null | head -1); is "log saved: $R" test -s "$R"
-cp "$R" "$SHOTS/saved-log.txt"
-xdotool windowminimize "$M"; sleep 1.5
-is "minimizing puts it in the tray" gone "^VView 0"
 
 echo "== staying alive"
 kill -9 "$(pgrep -f -- 'vview --role=core' | head -1)"
@@ -123,7 +128,7 @@ echo "== controlling"
 "$B/e2e" host $S testpass99 >host.txt 2>&1 &
 soon test -s host.txt
 mkdir -p v; ln -sf /usr/bin/vview v/vview
-"$B/e2e" viewer $S "$(head -1 host.txt)" testpass99 "$W/v/vview" >viewer.txt 2>&1 &
+GST_DEBUG=2 "$B/e2e" viewer $S "$(head -1 host.txt)" testpass99 "$W/v/vview" >viewer.txt 2>&1 &
 soon seen "^VView [0-9][0-9][0-9] "
 sleep 4; shot 6-viewer-question
 V=$(xdotool search --onlyvisible --name "^VView [0-9][0-9][0-9] " | tail -1)
@@ -136,7 +141,10 @@ is "keys reach the other machine" grep -q "input.*Code:KeyA Down:true" host.txt
 is "clicks too" grep -q "input {T:b" host.txt
 is "the wheel too" grep -q "input {T:w" host.txt
 shot 8-viewer-after
-at "$V" $((GWIDTH - 10)) -14; sleep 1.5; shot 9-leaving
+at "$V" 720 20; sleep 3; shot 8-sound; pactl list short sink-inputs; pactl list sink-inputs | grep -i "application.name\|corked"
+is "sound is played" grep -qi "webkit\|vview" <(pactl list sink-inputs)
+grep -i "warn\|error" "$W/viewer.txt" | head -20
+at "$V" 1170 -14; sleep 1.5; shot 9-leaving
 is "closing asks first" xdotool getwindowname "$V"
 
 echo "== the end"

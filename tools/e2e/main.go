@@ -187,6 +187,7 @@ func main() {
 		cmd := exec.Command(a[4], "--role=viewer")
 		in, err := cmd.StdinPipe()
 		check(err)
+		cmd.Stderr = os.Stderr
 		check(cmd.Start())
 		fmt.Println(cmd.Process.Pid)
 		in.Write(append(b, '\n'))

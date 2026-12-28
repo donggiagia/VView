@@ -28,13 +28,14 @@ async function step(name, f) {
     w.onerror = () => no(new Error('no connection'));
   }));
   await step('sound', async () => {
-    const a = new AudioContext({ sampleRate: 48000 });
+    const a = new AudioContext({ sampleRate: 48000 }), was = [a.state];
+    a.onstatechange = () => was.push(a.state);
+    a.resume().then(() => was.push('resumed'), e => was.push('refused ' + e));
     await a.audioWorklet.addModule('sound.js');
     new AudioWorkletNode(a, 'sound', { numberOfInputs: 0, outputChannelCount: [2] }).connect(a.destination);
     for (let i = 0; i < 30 && !(a.currentTime > 0); i++) await new Promise(f => setTimeout(f, 100));
-    const s = a.state;
-    if (!(a.currentTime > 0)) throw new Error('does not start, state ' + s);
-    return s;
+    if (!(a.currentTime > 0)) throw new Error('does not start: ' + was.join(', '));
+    return was.join(', ');
   });
   await step('dialog', async () => {
     const d = document.body.appendChild(document.createElement('dialog'));
