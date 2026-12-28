@@ -107,6 +107,8 @@ dialog input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); bo
 .bar select, .bar button { background: var(--deeper); color: #fff; border: 1px solid #ffffff40; border-radius: 4px; padding: 4px 10px; font: inherit; }
 .bar button[aria-pressed=true]:not(#fit) { background: #fff; color: var(--deep); }
 .bar .slim-btn { margin-left: auto; }
+.bar #min { align-self: stretch; width: 36px; padding: 0; }
+#min i { display: block; width: 12px; height: 2px; margin: 6px auto 0; background: currentColor; }
 .bar .stop, .chat .stop { background: var(--alarm); border-color: var(--alarm); color: #fff; font-weight: 600; }
 .bar .note { color: #ffd9a8; min-width: 0; }
 .bar { flex-wrap: wrap; }

@@ -101,6 +101,25 @@ async function viewer() {
   await p.shot('v0-slim');
   await p.click('#pull');
   check('toolbar back', await tall() === with_ && await p.js("document.getElementById('pull').hidden"));
+  await p.click('#min');
+  await sleep(400);
+  const me = "'VView '+document.getElementById('peer').textContent";
+  const shown = async () => { const t = `"${await p.js(me)}"`; return desk('list').split('\n').find(l => l.startsWith(t)) || 'gone'; };
+  check('goes to the taskbar', (await shown()).includes('minimized'), await shown());
+  desk('restore', await p.js(me));
+  await sleep(400);
+  check('comes back as it was', !(await shown()).includes('minimized'), await shown());
+  await p.click('#full');
+  await p.until('full screen once more', 'innerWidth===screen.width && innerHeight===screen.height');
+  await p.click('#pull');
+  await p.click('#min');
+  await sleep(400);
+  check('from full screen to the taskbar', (await shown()).includes('minimized'));
+  desk('restore', await p.js(me));
+  await p.until('and back to full screen', 'innerWidth===screen.width && innerHeight===screen.height');
+  await p.click('#pull');
+  await p.click('#full');
+  await p.until('in a window again', 'innerWidth<screen.width');
   await p.until('back to one monitor', "document.getElementById('screen').width===1440");
   await p.until('all features on', "!document.getElementById('sound').disabled && !document.getElementById('file').disabled && !document.getElementById('reboot').disabled");
   await sleep(500);
@@ -179,6 +198,40 @@ async function viewer() {
   p.click('#leave');
   await sleep(1500);
   check('window closed after a yes', !(await fetch(`http://127.0.0.1:${port}/json`).then(r => r.text(), () => '')).includes('viewer.html'));
+}
+
+// The other machine falls silent, and comes back with a new connection only.
+async function drop() {
+  const { spawn } = require('child_process');
+  const again = () => spawn(process.env.E2E, ['host', process.env.SRV, 'testpass99'], { stdio: 'ignore' });
+  let h = again();
+  const p = await open('viewer.html');
+  await p.until('connected', "document.getElementById('veil').hidden");
+  await p.until('asks how to show it', "document.getElementById('dview').open");
+  await sleep(200);
+  await p.click('#dview .primary');
+  const sum = "(()=>{const d=ctx.getImageData(0,400,1440,80).data;let s=0;for(let i=0;i<d.length;i+=40)s=(s*31+d[i])|0;return s})()";
+  const moves = async () => { const a = await p.js(sum); await sleep(700); return a !== await p.js(sum); };
+  check('the picture moves', await moves());
+  await p.js("veils=0;new MutationObserver(()=>{if(!document.getElementById('veil').hidden)veils++}).observe(document.getElementById('veil'),{attributes:true})");
+  h.kill();
+  h = again();
+  const t0 = Date.now();
+  await p.until('says that the line is weak', "document.getElementById('note').textContent.includes('chập chờn')");
+  await p.shot('d1-weak');
+  await p.until('goes on over a new connection', "live && !weak && !document.getElementById('note').textContent", 20000);
+  console.log('     back after', Date.now() - t0, 'ms');
+  check('the picture moves again', await moves());
+  check('the picture was never covered', await p.js('veils') === 0);
+  await p.shot('d2-back');
+  check('no page errors', !p.errors.length, p.errors.join('\n'));
+  h.kill(); // and now it is gone for longer
+  await p.until('says so in the end', "!document.getElementById('veil').hidden && document.getElementById('msg').textContent.includes('đang nối lại')", 40000);
+  h = again();
+  await p.until('comes back by itself', "document.getElementById('veil').hidden", 20000);
+  check('the picture moves once more', await moves());
+  await p.js("send({t:'close'})").catch(() => {});
+  h.kill();
 }
 
 async function host() {
@@ -324,4 +377,4 @@ async function signin() {
   check('no page errors', !odd.length, odd.join('\n'));
 }
 
-({ viewer, host, quit, signin })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });
+({ viewer, host, quit, signin, drop })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });

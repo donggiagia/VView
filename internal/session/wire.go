@@ -14,6 +14,7 @@ import (
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/logging"
+	"github.com/pion/transport/v5"
 	"github.com/pion/webrtc/v4"
 
 	"vview/internal/input"
@@ -43,7 +44,7 @@ const (
 	CRefused = "refuse" // host → viewer: input blocked by Windows
 	CClip    = "clip"   // both ways: S
 	CBye     = "bye"    // both ways: ended on purpose
-	CCaps    = "caps"   // host → viewer: S lists what this version can do
+	CCaps    = "caps"   // both ways: S lists what this version can do
 	CChat    = "chat"   // both ways: S
 	CAudio   = "audio"  // viewer → host: I=1 send sound; host → viewer: it stopped, S says why
 	CWatch   = "watch"  // viewer → host: I=0 stops the pictures for a while, I=1 goes on
@@ -54,6 +55,12 @@ const (
 // caps is what this version offers. Older versions send nothing, and close
 // the channels they do not know.
 const caps = "chat file audio reboot"
+
+// What a viewer says it can do: moving parts of its picture, and showing PNG.
+const (
+	capMove = "move"
+	capPNG  = "png"
+)
 
 // CapSecure, followed by an ID, names where this machine's sign-in, lock and
 // UAC screens can be seen and used, with the same password.
@@ -155,18 +162,53 @@ func (p *pipe) add(c []byte) ([]byte, error) {
 // relayOnly forces traffic through TURN. For tests.
 var relayOnly = false
 
-func newPeer(servers []proto.ICE) (*webrtc.PeerConnection, error) {
+// minCwnd is the least that SCTP keeps under way, whatever it loses.
+var minCwnd uint32 = 64 << 10
+
+// fakeNet, when set, stands in for the network. For tests.
+var fakeNet func() transport.Net
+
+const (
+	// weakAfter is how long nothing may arrive before the line counts as weak
+	// and another way is looked for, and lostAfter how much longer the old one
+	// may still come back.
+	weakAfter = 4 * time.Second
+	lostAfter = 24 * time.Second
+	alive     = 1500 * time.Millisecond
+)
+
+// newPeer makes one end of a connection. An early one looks for its own
+// addresses right away, before there is a description to answer.
+func newPeer(servers []proto.ICE, early bool) (*webrtc.PeerConnection, error) {
 	se := webrtc.SettingEngine{}
-	se.SetICETimeouts(5*time.Second, 12*time.Second, 2*time.Second)
+	se.SetICETimeouts(weakAfter, lostAfter, alive)
+	// A direct way is better than the relay, but not worth two seconds.
+	se.SetSrflxAcceptanceMinWait(150 * time.Millisecond)
+	se.SetPrflxAcceptanceMinWait(300 * time.Millisecond)
+	if !relayOnly {
+		se.SetRelayAcceptanceMinWait(900 * time.Millisecond)
+	}
+	// Made for bulk data, the defaults wait a second or more after a loss and,
+	// after an outage, up to a minute before trying again. pace, not the
+	// congestion window, keeps the queues short.
+	se.SetSCTPRTOMin(300 * time.Millisecond)
+	se.SetSCTPRTOMax(1500 * time.Millisecond)
+	se.SetSCTPMinCwnd(minCwnd)
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetIncludeLoopbackCandidate(true)
 	se.LoggerFactory = &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultLogLevel: logging.LogLevelDisabled}
+	if n, err := newNet(); err == nil {
+		se.SetNet(n)
+	}
 	cfg := webrtc.Configuration{}
 	if relayOnly {
 		cfg.ICETransportPolicy = webrtc.ICETransportPolicyRelay
 	}
 	for _, s := range servers {
 		cfg.ICEServers = append(cfg.ICEServers, webrtc.ICEServer{URLs: s.URLs, Username: s.User, Credential: s.Pass})
+	}
+	if early {
+		cfg.ICECandidatePoolSize = 1
 	}
 	return webrtc.NewAPI(webrtc.WithSettingEngine(se)).NewPeerConnection(cfg)
 }
@@ -179,8 +221,9 @@ var closePeer = func(pc *webrtc.PeerConnection) { pc.Close() }
 func discard(pc *webrtc.PeerConnection) { go closePeer(pc) }
 
 const (
-	gatherLimit  = 4 * time.Second        // a dead STUN server must not block us
-	gatherSettle = 250 * time.Millisecond // for further addresses once one is good enough
+	gatherLimit  = 4 * time.Second       // a dead STUN server must not block us
+	gatherSettle = 80 * time.Millisecond // for further addresses once one is good enough
+	lateAfter    = 1200 * time.Millisecond
 )
 
 // describe gathers addresses and returns the local description. Gathering only
@@ -222,6 +265,112 @@ func describe(pc *webrtc.PeerConnection, d webrtc.SessionDescription) ([]byte, e
 	return json.Marshal(out)
 }
 
+// candidate is an address in a description.
+// a=candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type>
+type candidate struct {
+	line string
+	ip   net.IP
+	typ  string
+}
+
+func parseCandidate(line string) (c candidate, ok bool) {
+	f := strings.Fields(line)
+	if len(f) < 8 || !strings.HasPrefix(f[0], "a=candidate:") {
+		return c, false
+	}
+	return candidate{strings.TrimSpace(line), net.ParseIP(f[4]), f[7]}, true
+}
+
+var carrier = net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// private says whether an address means something in one network only.
+func (c candidate) private() bool {
+	return c.typ == "host" && c.ip != nil && private(c.ip)
+}
+
+func private(ip net.IP) bool {
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || carrier.Contains(ip)
+}
+
+// split takes the addresses out of a description. Those worth trying at once
+// come first; late are the private ones of a machine in another network. A
+// relay takes a round trip to refuse each of those, over and over, during which
+// nothing else is tried.
+func split(theirs, mine string) (bare string, first, late []string) {
+	public := map[string]bool{}
+	for l := range strings.Lines(mine) {
+		if c, ok := parseCandidate(l); ok && c.typ == "srflx" {
+			public[c.ip.String()] = true
+		}
+	}
+	var all []candidate
+	know, same := false, false
+	var out strings.Builder
+	for l := range strings.Lines(theirs) {
+		c, ok := parseCandidate(l)
+		if !ok {
+			if !strings.HasPrefix(l, "a=end-of-candidates") {
+				out.WriteString(l)
+			}
+			continue
+		}
+		all = append(all, c)
+		if c.typ == "srflx" {
+			know = true
+			same = same || public[c.ip.String()]
+		}
+	}
+	near := same || !know || len(public) == 0
+	for _, c := range all {
+		if v := strings.TrimPrefix(c.line, "a="); near || !c.private() {
+			first = append(first, v)
+		} else {
+			late = append(late, v)
+		}
+	}
+	return out.String(), first, late
+}
+
+// tryAddresses has the connection try the other side's addresses.
+func tryAddresses(pc *webrtc.PeerConnection, first, late []string) {
+	add := func(list []string) {
+		mid, line := "0", uint16(0)
+		for _, c := range list {
+			pc.AddICECandidate(webrtc.ICECandidateInit{Candidate: c, SDPMid: &mid, SDPMLineIndex: &line})
+		}
+	}
+	add(first)
+	if len(late) > 0 {
+		time.AfterFunc(lateAfter, func() {
+			switch pc.ICEConnectionState() {
+			case webrtc.ICEConnectionStateNew, webrtc.ICEConnectionStateChecking:
+				add(late)
+			}
+		})
+	}
+}
+
+// path says how two machines are connected, for the log.
+func path(pc *webrtc.PeerConnection) string {
+	p, err := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePair()
+	if err != nil || p == nil {
+		return "unknown"
+	}
+	if p.Local.Typ == webrtc.ICECandidateTypeRelay || p.Remote.Typ == webrtc.ICECandidateTypeRelay {
+		return "relayed"
+	}
+	return "direct"
+}
+
+// trip is the time to the other side and back as the connection checks saw it.
+func trip(pc *webrtc.PeerConnection) time.Duration {
+	s, ok := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats()
+	if !ok {
+		return 0
+	}
+	return time.Duration(s.CurrentRoundTripTime * float64(time.Second))
+}
+
 func logf(f string, a ...any) { log.Printf(f, a...) }
 
 // dropLoopback leaves out this machine's loopback addresses when it has others.
@@ -231,9 +380,8 @@ func dropLoopback(sdp string) string {
 	var kept strings.Builder
 	others := false
 	for line := range strings.Lines(sdp) {
-		// a=candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type>
-		if f := strings.Fields(line); len(f) > 7 && strings.HasPrefix(f[0], "a=candidate:") && f[7] == "host" {
-			if ip := net.ParseIP(f[4]); ip != nil && ip.IsLoopback() {
+		if c, ok := parseCandidate(line); ok && c.typ == "host" {
+			if c.ip != nil && c.ip.IsLoopback() {
 				continue
 			}
 			others = true

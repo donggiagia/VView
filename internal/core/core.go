@@ -53,6 +53,7 @@ type core struct {
 	talk    talk
 	account account
 	link    link
+	wall    *wall
 }
 
 // Run works until the user quits. It must be called on the main thread.
@@ -84,6 +85,8 @@ func Run(opt Options) error {
 	if c.local, err = ui.NewLocal(); err != nil {
 		return err
 	}
+	c.wall = newWall(opt.Dir)
+	go c.wall.settle() // in case it was off when VView crashed
 	c.api()
 	c.talkAPI()
 	c.host = session.NewHost(session.HostOptions{
@@ -92,8 +95,11 @@ func Run(opt Options) error {
 		Input:     input.System(),
 		Clip:      clip.System(),
 		Audio:     audio.Capture,
-		Restart:   restart,
-		OnItem:    c.said,
+		Restart: func(force bool) error {
+			c.wall.restore() // Windows gives no time for it later
+			return restart(force)
+		},
+		OnItem: c.said,
 		Save: func(ctx context.Context, it session.Item) session.Answer {
 			from := proto.FormatID(c.host.Active())
 			if email := c.host.Who(); email != "" {
@@ -184,7 +190,13 @@ func (c *core) quit() {
 	}
 	os.Remove(c.marker)
 	systray.Quit()
+	back := make(chan struct{})
+	go func() { c.wall.restore(); close(back) }()
 	time.Sleep(300 * time.Millisecond) // let the tray icon disappear
+	select {
+	case <-back:
+	case <-time.After(3 * time.Second): // done at the next start then
+	}
 	os.Exit(0)
 }
 
@@ -221,7 +233,7 @@ func (c *core) dialLoop() {
 		case <-ctx.Done(): // settings changed: retry at once
 			wait = time.Second
 		case <-time.After(wait):
-			wait = min(wait*2, 30*time.Second)
+			wait = min(wait*2, 10*time.Second)
 		}
 		cancel()
 	}

@@ -81,6 +81,7 @@ func (c *core) dressTray() {
 // controlled is called when someone takes control, or with "" when it ends.
 func (c *core) controlled(id string) {
 	c.dressTray()
+	c.wall.away(id != "")
 	if id == "" {
 		return
 	}

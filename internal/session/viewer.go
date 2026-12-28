@@ -25,6 +25,7 @@ type ViewerOptions struct {
 	Clip    clip.Board // may be nil
 	OnItem  func(Item) // chat and files; must not call the Viewer
 	OnAudio func([]byte)
+	OnWeak  func(bool) // nothing has arrived for a while, or it does again
 	// Save asks the user about a file the other machine offers. The context
 	// ends if the offer is withdrawn. Without Save no file is taken.
 	Save func(ctx context.Context, it Item) Answer
@@ -42,9 +43,12 @@ type Viewer struct {
 	talk *talk
 }
 
+// noPathAfter is how long to look for a way once all addresses are known.
+var noPathAfter = 15 * time.Second
+
 // Connect asks target for control. It closes c on failure or when the
 // session ends.
-func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOptions) (v *Viewer, err error) {
+func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOptions) (_ *Viewer, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	defer func() {
@@ -157,15 +161,16 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 		return nil, err
 	}
 
-	v = &Viewer{c: c, done: make(chan struct{})}
-	if v.pc, err = newPeer(ice); err != nil {
+	pc, err := newPeer(ice, false)
+	if err != nil {
 		return nil, err
 	}
+	v := &Viewer{c: c, done: make(chan struct{}), pc: pc}
 	life, over := context.WithCancel(context.Background())
 	defer func() {
 		if err != nil {
 			over()
-			discard(v.pc)
+			discard(pc)
 		}
 	}()
 	ready := make(chan struct{}, 2)
@@ -239,6 +244,9 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 		}
 	})
 	v.pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		if o.OnWeak != nil && (st == webrtc.PeerConnectionStateDisconnected || st == webrtc.PeerConnectionStateConnected) {
+			o.OnWeak(st == webrtc.PeerConnectionStateDisconnected)
+		}
 		if st == webrtc.PeerConnectionStateFailed || st == webrtc.PeerConnectionStateClosed {
 			failOnce.Do(func() { close(failed) })
 			go v.finish(ErrLost)
@@ -258,18 +266,25 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 	if err = open(&ans); err != nil {
 		return nil, err
 	}
-	if err = v.pc.SetRemoteDescription(ans); err != nil {
+	var first, late []string
+	ans.SDP, first, late = split(ans.SDP, pc.LocalDescription().SDP)
+	if err = pc.SetRemoteDescription(ans); err != nil {
 		return nil, err
 	}
+	tryAddresses(pc, first, late)
+	noPath := time.After(noPathAfter)
 	for i := 0; i < 2; i++ {
 		select {
 		case <-ready:
 		case <-failed:
 			return nil, ErrNoPath
+		case <-noPath:
+			return nil, ErrNoPath
 		case <-ctx.Done():
 			return nil, ErrNoPath
 		}
 	}
+	v.Send(Ctl{T: CCaps, S: capMove + " " + capPNG})
 	go func() { <-v.done; over() }()
 	go func() { // keep the server connection drained for as long as it lives
 		for range c.Recv() {
@@ -316,6 +331,12 @@ func (v *Viewer) CancelFile(id int64) { v.talk.cancel(id) }
 
 // Done is closed when the session ends.
 func (v *Viewer) Done() <-chan struct{} { return v.done }
+
+// Path is "direct" or "relayed".
+func (v *Viewer) Path() string { return path(v.pc) }
+
+// Abandon ends this connection because another has taken its place.
+func (v *Viewer) Abandon() { v.finish(ErrLost) }
 
 // Err is nil if the session was ended on purpose by either side.
 func (v *Viewer) Err() error { return v.err }

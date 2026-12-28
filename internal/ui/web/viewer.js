@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
 const ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/viewer\.html.*$/, 'ws/view'));
 ws.binaryType = 'arraybuffer';
-let live = false, block = false, noteTimer = 0, can = new Set();
+let live = false, block = false, weak = false, noteTimer = 0, can = new Set();
 
 const send = o => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const input = e => { if (live) send({ t: 'in', e }); };
@@ -17,12 +17,21 @@ async function paint(buf) {
   const jobs = [];
   for (let n = v.getUint16(8); n > 0; n--) {
     const x = v.getUint16(p), y = v.getUint16(p + 2), size = v.getUint32(p + 8);
-    jobs.push(createImageBitmap(new Blob([new Uint8Array(buf, p + 12, size)], { type: 'image/jpeg' })).then(b => [b, x, y]));
+    if (size === 4) { // was elsewhere in the picture until now
+      jobs.push([null, x, y, v.getUint16(p + 12), v.getUint16(p + 14), v.getUint16(p + 4), v.getUint16(p + 6)]);
+    } else {
+      const type = v.getUint8(p + 12) === 0x89 ? 'image/png' : 'image/jpeg';
+      jobs.push(createImageBitmap(new Blob([new Uint8Array(buf, p + 12, size)], { type })).then(b => [b, x, y]));
+    }
     p += 12 + size;
   }
   const parts = await Promise.all(jobs);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  for (const [b, x, y] of parts) { ctx.drawImage(b, x, y); b.close(); }
+  for (const [b, x, y, fx, fy, fw, fh] of parts) {
+    if (!b) { ctx.drawImage(canvas, fx, fy, fw, fh, x, y, fw, fh); continue; }
+    ctx.drawImage(b, x, y);
+    b.close();
+  }
   send({ t: 'ack', n: seq });
 }
 
@@ -41,6 +50,7 @@ ws.onmessage = m => {
     case 'leave': return askLeave();
     case 'cursor': canvas.style.cursor = /^[a-z-]+$/.test(c.s) ? c.s : 'default'; return;
     case 'block': block = !!c.i; note(''); return;
+    case 'weak': weak = !!c.i; note(''); return;
     case 'caps': can = new Set((c.s || '').split(' ')); return offer();
     case 'item': talk.item(c.item); arrived(c.item); return;
     case 'note': return note(tr(c.s), 5000);
@@ -54,7 +64,8 @@ ws.onclose = () => state({ s: 'ended', msg: 'Phiên đã kết thúc' });
 
 function note(text, ms) {
   clearTimeout(noteTimer);
-  $('note').textContent = text || (block ? t('Máy kia đang ở màn hình khóa hoặc hộp thoại UAC') : '');
+  $('note').textContent = text || (weak ? t('Mạng chập chờn, đang tìm đường nối khác…')
+    : block ? t('Máy kia đang ở màn hình khóa hoặc hộp thoại UAC') : '');
   if (ms) noteTimer = setTimeout(() => note(''), ms);
 }
 let said = {}, mons = [[], 0];
@@ -154,6 +165,7 @@ function layBar(down = false) {
   $('bar').classList.toggle('down', down);
 }
 $('slim').onclick = () => { if (!document.body.classList.contains('full')) slim = true; layBar(); canvas.focus(); };
+$('min').onclick = () => { layBar(); send({ t: 'window', s: 'min' }); };
 $('pull').onclick = () => { slim = false; layBar(document.body.classList.contains('full')); canvas.focus(); };
 $('stage').addEventListener('pointerdown', () => { if ($('bar').classList.contains('down')) layBar(); });
 $('again').onsubmit = e => { e.preventDefault(); send({ t: 'retry', s: $('pw').hidden ? '' : $('pw').value }); };

@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -98,7 +100,13 @@ func readInit(in *bufio.Reader, v any) error {
 
 const (
 	// reconnectFor is how long a dropped session keeps trying to come back.
-	reconnectFor = 30 * time.Second
+	reconnectFor = 3 * time.Minute
+	// firstFor is how long the first connection may be tried again when the
+	// network, not the other machine, is what failed.
+	firstFor = 20 * time.Second
+	// weakPause is how long a line may be silent, beyond the seconds it takes
+	// to notice, before another one is made alongside.
+	weakPause = time.Second
 	// rebootFor is the same when the other machine is restarting, and
 	// rebootPause spaces the tries so that the server does not object.
 	rebootFor   = 15 * time.Minute
@@ -115,7 +123,8 @@ type viewer struct {
 	window func(mode string)
 
 	mu     sync.Mutex
-	live   *session.Both
+	live   *line
+	out    sync.Mutex       // held while writing a picture, or changing live
 	reboot bool             // the other machine is restarting
 	asked  time.Time        // when the page was told to ask about closing
 	files  map[int64]string // received, by item
@@ -178,7 +187,24 @@ func (v *viewer) askClose() bool {
 func (v *viewer) session() *session.Both {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.live
+	if v.live == nil {
+		return nil
+	}
+	return v.live.Both
+}
+
+// line is one connection. Two may exist for a moment, when a line has gone
+// silent and another is being made; only the live one reaches the page.
+type line struct {
+	*session.Both
+	weak atomic.Bool
+	turn chan struct{} // weak has changed
+}
+
+func (v *viewer) isLive(l *line) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.live == l
 }
 
 func (v *viewer) modeFile() string { return filepath.Join(v.Dir, "view.mode") }
@@ -271,7 +297,8 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (v *viewer) connect() (*session.Both, error) {
+// connect makes a connection and has the page show it, in place of any other.
+func (v *viewer) connect(ctx context.Context) (*line, error) {
 	dial := func(ctx context.Context) (*relay.Client, error) {
 		c, err := relay.Dial(ctx, v.Server, v.Key, proto.RoleViewer)
 		if err != nil {
@@ -279,12 +306,29 @@ func (v *viewer) connect() (*session.Both, error) {
 		}
 		return c, nil
 	}
-	up := make(chan struct{})
-	s, err := session.ConnectBoth(v.ctx, dial, v.Target, v.Password, session.ViewerOptions{
-		Clip:    clip.System(),
-		OnFrame: func(b []byte) { <-up; v.page.Write(v.ctx, websocket.MessageBinary, b) },
+	l, up := &line{turn: make(chan struct{}, 1)}, make(chan struct{})
+	s, err := session.ConnectBoth(ctx, dial, v.Target, v.Password, session.ViewerOptions{
+		Clip: clip.System(),
+		OnFrame: func(b []byte) {
+			<-up
+			v.out.Lock() // each picture builds on the last of the same connection
+			defer v.out.Unlock()
+			if v.isLive(l) {
+				v.page.Write(v.ctx, websocket.MessageBinary, b)
+			}
+		},
+		OnWeak: func(on bool) {
+			l.weak.Store(on)
+			select {
+			case l.turn <- struct{}{}:
+			default:
+			}
+		},
 		OnCtl: func(c session.Ctl) {
 			<-up
+			if !v.isLive(l) {
+				return
+			}
 			if c.T == session.CRestart && c.S == "" {
 				v.mu.Lock()
 				v.reboot = true
@@ -304,18 +348,101 @@ func (v *viewer) connect() (*session.Both, error) {
 			return askSave(ctx, v.Dir, proto.FormatID(v.Target), it)
 		},
 		OnAudio: func(b []byte) { // told from a picture by a number no picture has
-			v.page.Write(v.ctx, websocket.MessageBinary, append([]byte{255, 255, 255, 255}, b...))
+			<-up
+			if v.isLive(l) {
+				v.page.Write(v.ctx, websocket.MessageBinary, append([]byte{255, 255, 255, 255}, b...))
+			}
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
+	l.Both = s
+	v.out.Lock()
 	v.mu.Lock()
-	v.live, v.reboot = s, false
+	v.live, v.reboot = l, false
 	v.mu.Unlock()
+	v.out.Unlock()
 	v.tell(pageState{T: "state", S: "live"})
 	close(up)
-	return s, nil
+	log.Printf("viewing %s, %s", v.Target, s.Path())
+	return l, nil
+}
+
+// watch returns once a connection has ended for good. When the line goes
+// silent it makes another alongside, and goes on with whichever is first to
+// work: the picture stays, and mostly nobody notices.
+func (v *viewer) watch(l *line) *line {
+	for {
+		select {
+		case <-l.Done():
+			return l
+		case <-l.turn:
+		}
+		if !l.weak.Load() {
+			continue
+		}
+		v.tell(session.Ctl{T: "weak", I: 1})
+		began := time.Now()
+		if n := v.replace(l); n != nil {
+			log.Printf("silent for %v, went on over a new connection", time.Since(began).Round(time.Second))
+			l.Abandon()
+			l = n
+		} else if l.Err() == nil {
+			log.Printf("silent for %v", time.Since(began).Round(time.Second))
+		}
+		v.tell(session.Ctl{T: "weak"})
+	}
+}
+
+// replace tries to connect anew until that works, or until l does again or has
+// ended.
+func (v *viewer) replace(l *line) *line {
+	ctx, cancel := context.WithCancel(v.ctx)
+	defer cancel()
+	made := make(chan *line, 1)
+	go func() {
+		pause := weakPause
+		for {
+			select {
+			case <-ctx.Done():
+				made <- nil
+				return
+			case <-time.After(pause):
+			}
+			n, err := v.connect(ctx)
+			var locked session.LockedError
+			if err == nil {
+				made <- n
+				return
+			} else if errors.Is(err, session.ErrWrongPassword) || errors.As(err, &locked) {
+				<-ctx.Done()
+				made <- nil
+				return
+			}
+			pause = min(pause*2, maxPause)
+		}
+	}()
+	for {
+		select {
+		case n := <-made:
+			return n
+		case <-l.Done():
+		case <-l.turn:
+			if l.weak.Load() {
+				continue
+			}
+		}
+		cancel()
+		return <-made // it may just have come about
+	}
+}
+
+const maxPause = 5 * time.Second // the server allows 20 tries a minute
+
+// passing says whether an error may go away by itself.
+func passing(err error) bool {
+	return errors.Is(err, errNoReach) || errors.Is(err, session.ErrNoPath) || errors.Is(err, session.ErrLost)
 }
 
 // drive runs the session through its life: connect, drop, reconnect, fail.
@@ -324,35 +451,45 @@ func (v *viewer) drive() {
 		v.tell(session.Ctl{T: "window", S: string(b)})
 	}
 	v.tell(pageState{T: "state", S: "connecting", Msg: fmt.Sprintf("Đang kết nối tới máy %s…", proto.FormatID(v.Target)), Peer: proto.FormatID(v.Target)})
+	first := time.Now().Add(firstFor)
 	var deadline time.Time // set while reconnecting
 	rebooting := false
+	pause := time.Second
 	for {
-		s, err := v.connect()
+		s, err := v.connect(v.ctx)
 		if err == nil {
 			json.NewEncoder(os.Stdout).Encode(v.Password)
-			deadline = time.Time{}
-			<-s.Done()
+			deadline, first, pause = time.Time{}, time.Time{}, time.Second
+			s = v.watch(s)
 			v.mu.Lock()
 			v.live = nil
 			rebooting = v.reboot
 			v.mu.Unlock()
 			if err = s.Err(); err != nil {
+				log.Printf("connection lost: %v", err)
 				deadline = time.Now().Add(map[bool]time.Duration{false: reconnectFor, true: rebootFor}[rebooting])
 			}
+		} else {
+			log.Printf("connecting: %v", err)
 		}
 		if v.ctx.Err() != nil {
 			return
 		}
+		if passing(err) && time.Now().Before(first) {
+			time.Sleep(pause)
+			continue
+		}
 		wrong := errors.Is(err, session.ErrWrongPassword)
 		var locked session.LockedError
 		if !wrong && !errors.As(err, &locked) && time.Now().Before(deadline) {
-			st, pause := pageState{T: "state", S: "retry", Msg: "Mất kết nối, đang nối lại…"}, time.Second
+			st := pageState{T: "state", S: "retry", Msg: "Mất kết nối, đang nối lại…"}
 			if rebooting {
 				st.Msg = "Máy kia đang khởi động lại. VView tự nối lại sau khi có người đăng nhập Windows trên máy đó."
 				pause = rebootPause
 			}
 			v.tell(st)
 			time.Sleep(pause)
+			pause = min(pause*3/2, maxPause)
 			continue
 		}
 		deadline = time.Time{}
@@ -370,6 +507,7 @@ func (v *viewer) drive() {
 			if pw != "" {
 				v.Password = pw
 			}
+			first = time.Now().Add(firstFor)
 			v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…"})
 		}
 	}

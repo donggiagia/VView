@@ -8,25 +8,32 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"runtime"
+	"slices"
 	"sync"
 )
 
 const (
 	tile = 64
-	// maxRectH keeps rectangles short so they compress in parallel.
+	// Rectangles stay this small so that they compress in parallel and a slow
+	// line gets something to show soon.
 	maxRectH = 2 * tile
+	maxRectW = 10 * tile
 	// FineQuality is used once the picture has settled.
 	FineQuality = 90
 	maxDim      = 16384
+	moveSize    = 4
 )
 
-// Rect is one changed area as a JPEG.
+// Rect is one changed area: a JPEG or PNG, or with Move set a part of the
+// picture as it was before this frame, whose top left corner was at From.
 type Rect struct {
 	X, Y, W, H int
-	JPEG       []byte
+	Data       []byte
+	Move       bool
+	From       image.Point
 }
 
-// Frame is a set of changes to a W×H picture.
+// Frame is a set of changes to a W×H picture, made in order.
 type Frame struct {
 	Seq   uint32
 	W, H  int
@@ -35,69 +42,83 @@ type Frame struct {
 
 // Encoder turns successive pictures into Frames.
 type Encoder struct {
+	// Moves says the other side can move parts of its picture, and PNG that it
+	// knows that format as well as JPEG.
+	Moves, PNG bool
+
 	seq   uint32
-	prev  *image.RGBA
-	dirty []bool // tiles that changed in this picture
-	rough []bool // tiles last sent below FineQuality
+	prev  *image.RGBA // what the other side has been sent
+	dirty []bool      // tiles that differ from it
+	rough []bool      // tiles last sent below FineQuality
+	plain []bool      // tiles of few colours, like text
+	turn  int         // tile to begin with, so that each gets its turn
+	dense float64     // bytes a pixel came to lately
 }
 
-// NewEncoder returns an encoder whose first frame is a full picture.
+// NewEncoder returns an encoder whose first frames make up a full picture.
 func NewEncoder() *Encoder { return &Encoder{} }
 
-// Reset makes the next frame a full picture.
+// Reset has everything sent again.
 func (e *Encoder) Reset() { e.prev = nil }
 
-// Encode returns the changes since the last call; ok is false if none.
-func (e *Encoder) Encode(img *image.RGBA, quality int) (f Frame, ok bool, err error) {
+// Encode returns the changes since the last call, ok being false if there are
+// none. It stops once the frame has reached budget bytes; more says that
+// something was left for the next call, which is better made with a newer
+// picture than with an old one that waited.
+func (e *Encoder) Encode(img *image.RGBA, quality, budget int) (f Frame, ok, more bool, err error) {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
 	tw, th := (w+tile-1)/tile, (h+tile-1)/tile
-	full := e.prev == nil || e.prev.Rect.Dx() != w || e.prev.Rect.Dy() != h
-	if full {
-		e.prev = image.NewRGBA(image.Rect(0, 0, w, h))
-		e.dirty, e.rough = make([]bool, tw*th), make([]bool, tw*th)
+	if e.prev == nil || e.prev.Rect.Dx() != w || e.prev.Rect.Dy() != h {
+		e.prev = image.NewRGBA(image.Rect(0, 0, w, h)) // transparent, unlike any screen
+		e.dirty, e.rough, e.plain = make([]bool, tw*th), make([]bool, tw*th), make([]bool, tw*th)
+		e.turn = 0
 	}
-	any := false
+	n := e.compare(img, tw, th)
+	if n == 0 {
+		return Frame{}, false, false, nil
+	}
+	f = Frame{W: w, H: h}
+	if e.Moves && n >= minMoved {
+		if f.Rects = e.move(img, tw); len(f.Rects) > 0 {
+			n = e.compare(img, tw, th)
+		}
+	}
+	if n > 0 {
+		if more, err = e.build(&f, img, e.dirty, tw, th, quality, budget); err != nil {
+			return Frame{}, false, false, err
+		}
+	}
+	e.seq++
+	f.Seq = e.seq
+	return f, true, more, nil
+}
+
+// compare marks the tiles that differ from what was sent and counts them.
+func (e *Encoder) compare(img *image.RGBA, tw, th int) (n int) {
 	for ty := 0; ty < th; ty++ {
 		for tx := 0; tx < tw; tx++ {
-			i := ty*tw + tx
-			d := full || !sameTile(img, e.prev, tx, ty)
-			e.dirty[i] = d
+			d := !sameTile(img, e.prev, tx, ty)
+			e.dirty[ty*tw+tx] = d
 			if d {
-				any = true
-				e.rough[i] = quality < FineQuality
+				n++
 			}
 		}
 	}
-	if !any {
-		return Frame{}, false, nil
-	}
-	f, err = e.build(img, e.dirty, tw, th, quality)
-	if err != nil {
-		return Frame{}, false, err
-	}
-	e.keep(img, tw, th)
-	return f, true, nil
+	return n
 }
 
-// Refine resends, in high quality, areas that were sent roughly. It works
-// from the last encoded picture.
-func (e *Encoder) Refine() (f Frame, ok bool, err error) {
-	if e.prev == nil {
+// Refine resends, in high quality and about budget bytes at a time, areas that
+// were sent roughly. It works from what was last sent.
+func (e *Encoder) Refine(budget int) (f Frame, ok bool, err error) {
+	if e.prev == nil || !slices.Contains(e.rough, true) {
 		return Frame{}, false, nil
 	}
-	any := false
-	for _, r := range e.rough {
-		any = any || r
-	}
-	if !any {
-		return Frame{}, false, nil
-	}
-	tw, th := (e.prev.Rect.Dx()+tile-1)/tile, (e.prev.Rect.Dy()+tile-1)/tile
-	f, err = e.build(e.prev, e.rough, tw, th, FineQuality)
-	if err != nil {
+	f = Frame{W: e.prev.Rect.Dx(), H: e.prev.Rect.Dy()}
+	if _, err = e.build(&f, e.prev, e.rough, (f.W+tile-1)/tile, (f.H+tile-1)/tile, FineQuality, budget); err != nil {
 		return Frame{}, false, err
 	}
-	clear(e.rough)
+	e.seq++
+	f.Seq = e.seq
 	return f, true, nil
 }
 
@@ -117,32 +138,27 @@ func sameTile(a, b *image.RGBA, tx, ty int) bool {
 	return true
 }
 
-func (e *Encoder) keep(img *image.RGBA, tw, th int) {
-	for ty := 0; ty < th; ty++ {
-		for tx := 0; tx < tw; tx++ {
-			if e.dirty[ty*tw+tx] {
-				draw.Draw(e.prev, tileBounds(e.prev.Rect, tx, ty), img, tileBounds(img.Rect, tx, ty).Min, draw.Src)
-			}
-		}
-	}
-}
-
-// areas joins marked tiles into runs along each row, then stacks equal runs.
-func areas(marks []bool, tw, th, w, h int) []image.Rectangle {
+// areas joins marked tiles of the same kind into runs along each row, then
+// stacks equal runs.
+func areas(marks, kind []bool, tw, th, w, h int) []image.Rectangle {
 	var out []image.Rectangle
-	open := map[[2]int]int{} // x-range → index in out, for the row above
+	type run struct {
+		from, to int
+		kind     bool
+	}
+	open := map[run]int{} // → index in out, for the row above
 	for ty := 0; ty < th; ty++ {
-		next := map[[2]int]int{}
+		next := map[run]int{}
 		for tx := 0; tx < tw; {
 			if !marks[ty*tw+tx] {
 				tx++
 				continue
 			}
-			x0 := tx
-			for tx < tw && marks[ty*tw+tx] {
+			x0, k := tx, kind[ty*tw+tx]
+			for tx < tw && marks[ty*tw+tx] && kind[ty*tw+tx] == k && (tx-x0)*tile < maxRectW {
 				tx++
 			}
-			key := [2]int{x0, tx}
+			key := run{x0, tx, k}
 			y1 := min((ty+1)*tile, h)
 			if i, ok := open[key]; ok && y1-out[i].Min.Y <= maxRectH {
 				out[i].Max.Y = y1
@@ -157,34 +173,88 @@ func areas(marks []bool, tw, th, w, h int) []image.Rectangle {
 	return out
 }
 
-func (e *Encoder) build(img *image.RGBA, marks []bool, tw, th, quality int) (Frame, error) {
-	w, h := img.Rect.Dx(), img.Rect.Dy()
-	rs := areas(marks, tw, th, w, h)
-	e.seq++
-	f := Frame{Seq: e.seq, W: w, H: h, Rects: make([]Rect, len(rs))}
-	errs := make([]error, len(rs))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, runtime.NumCPU())
-	for i, r := range rs {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer func() { <-sem; wg.Done() }()
-			var b bytes.Buffer
-			errs[i] = jpeg.Encode(&b, toYCbCr(img, r.Add(img.Rect.Min)), &jpeg.Options{Quality: quality})
-			f.Rects[i] = Rect{r.Min.X, r.Min.Y, r.Dx(), r.Dy(), b.Bytes()}
-		}()
+// build adds the marked tiles to a frame until it holds budget bytes, and
+// notes them as sent. It reports whether some were left out.
+func (e *Encoder) build(f *Frame, img *image.RGBA, marks []bool, tw, th, quality, budget int) (more bool, err error) {
+	for i, m := range marks {
+		e.plain[i] = m && e.PNG && fewColours(img, tileBounds(img.Rect, i%tw, i/tw))
 	}
-	wg.Wait()
-	return f, errors.Join(errs...)
+	var rs []image.Rectangle
+	for _, r := range areas(marks, e.plain, tw, th, f.W, f.H) {
+		if e.plain[r.Min.Y/tile*tw+r.Min.X/tile] {
+			rs = splitPlain(rs, img, r)
+		} else {
+			rs = append(rs, r)
+		}
+	}
+	// Go on where the last frame stopped.
+	at := slices.IndexFunc(rs, func(r image.Rectangle) bool { return r.Min.Y/tile*tw+r.Min.X/tile >= e.turn })
+	if at > 0 {
+		rs = append(slices.Clone(rs[at:]), rs[:at]...)
+	}
+	size, cpus := 0, runtime.NumCPU()
+	for len(rs) > 0 && size < budget {
+		n, area := 0, 0
+		for n < len(rs) && n < cpus && (n == 0 || size+int(float64(area)*e.dense) < budget) {
+			area += rs[n].Dx() * rs[n].Dy()
+			n++
+		}
+		out, fine, errs := make([]Rect, n), make([]bool, n), make([]error, n)
+		var wg sync.WaitGroup
+		for i, r := range rs[:n] {
+			wg.Go(func() {
+				out[i] = Rect{X: r.Min.X, Y: r.Min.Y, W: r.Dx(), H: r.Dy()}
+				from := r.Add(img.Rect.Min)
+				if e.plain[r.Min.Y/tile*tw+r.Min.X/tile] {
+					out[i].Data = asPNG(img, from)
+				}
+				if s := len(out[i].Data); s > 0 && s < r.Dx()*r.Dy()/24 {
+					fine[i] = true // no JPEG is likely to be smaller
+					return
+				}
+				var b bytes.Buffer
+				errs[i] = jpeg.Encode(&b, toYCbCr(img, from), &jpeg.Options{Quality: quality})
+				if s := len(out[i].Data); s > 0 && s < b.Len()*3/2 {
+					fine[i] = true // exact, which is worth something
+					return
+				}
+				out[i].Data, fine[i] = b.Bytes(), quality >= FineQuality
+			})
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return false, err
+		}
+		was := size
+		for i, r := range rs[:n] {
+			size += len(out[i].Data)
+			if img != e.prev {
+				draw.Draw(e.prev, r, img, r.Min.Add(img.Rect.Min), draw.Src)
+			}
+			for ty := r.Min.Y / tile; ty*tile < r.Max.Y; ty++ {
+				for tx := r.Min.X / tile; tx*tile < r.Max.X; tx++ {
+					e.rough[ty*tw+tx] = !fine[i]
+				}
+			}
+		}
+		e.dense = float64(size-was) / float64(area)
+		f.Rects = append(f.Rects, out...)
+		rs = rs[n:]
+	}
+	e.turn = 0
+	if len(rs) > 0 {
+		e.turn = rs[0].Min.Y/tile*tw + rs[0].Min.X/tile
+	}
+	return len(rs) > 0, nil
 }
 
 // Marshal lays a frame out as: seq u32, w u16, h u16, n u16, then for each
-// rectangle x, y, w, h u16, size u32 and the JPEG. All big endian.
+// rectangle x, y, w, h u16, size u32 and the JPEG or PNG. All big endian. In place
+// of one, which is never that short, four bytes say where the area was: x, y u16.
 func (f Frame) Marshal() []byte {
 	n := 10
 	for _, r := range f.Rects {
-		n += 12 + len(r.JPEG)
+		n += 12 + max(len(r.Data), moveSize)
 	}
 	b := make([]byte, 0, n)
 	be := binary.BigEndian
@@ -196,8 +266,14 @@ func (f Frame) Marshal() []byte {
 		for _, v := range []int{r.X, r.Y, r.W, r.H} {
 			b = be.AppendUint16(b, uint16(v))
 		}
-		b = be.AppendUint32(b, uint32(len(r.JPEG)))
-		b = append(b, r.JPEG...)
+		if r.Move {
+			b = be.AppendUint32(b, moveSize)
+			b = be.AppendUint16(b, uint16(r.From.X))
+			b = be.AppendUint16(b, uint16(r.From.Y))
+			continue
+		}
+		b = be.AppendUint32(b, uint32(len(r.Data)))
+		b = append(b, r.Data...)
 	}
 	return b
 }
@@ -227,7 +303,15 @@ func ParseFrame(b []byte) (Frame, error) {
 		if uint64(size) > uint64(len(b)) || r.X+r.W > f.W || r.Y+r.H > f.H {
 			return Frame{}, ErrFrame
 		}
-		r.JPEG, b = b[:size], b[size:]
+		if size == moveSize {
+			r.Move, r.From = true, image.Pt(int(be.Uint16(b)), int(be.Uint16(b[2:])))
+			if r.From.X+r.W > f.W || r.From.Y+r.H > f.H {
+				return Frame{}, ErrFrame
+			}
+		} else {
+			r.Data = b[:size]
+		}
+		b = b[size:]
 		f.Rects = append(f.Rects, r)
 	}
 	if len(b) != 0 {
@@ -239,7 +323,11 @@ func ParseFrame(b []byte) (Frame, error) {
 // Apply paints a frame onto dst, which must be f.W×f.H.
 func Apply(dst *image.RGBA, f Frame) error {
 	for _, r := range f.Rects {
-		img, err := jpeg.Decode(bytes.NewReader(r.JPEG))
+		if r.Move {
+			moveRect(dst, r)
+			continue
+		}
+		img, _, err := image.Decode(bytes.NewReader(r.Data))
 		if err != nil {
 			return err
 		}

@@ -290,6 +290,50 @@ func TestSecondViewerBusyAndSameViewerReturns(t *testing.T) {
 	wait(t, "picture", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.img != nil })
 }
 
+// The way to the other machine may be closed although the server reaches it.
+func TestNoWayThrough(t *testing.T) {
+	r := newRig(t)
+	relayOnly = true // and there is no relay
+	was := noPathAfter
+	noPathAfter = 500 * time.Millisecond
+	defer func() { relayOnly, noPathAfter = false, was }()
+	if v, err := r.connect(key(), pass); err != ErrNoPath || v != nil {
+		t.Fatalf("got %v, %v", v, err)
+	}
+}
+
+// A viewer whose line has gone silent makes another connection alongside. If
+// that comes to nothing the old one must still be there.
+func TestOldSessionStaysUntilTheNewOneWorks(t *testing.T) {
+	r := newRig(t)
+	k := key()
+	a, err := r.connect(k, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relayOnly = true
+	was := noPathAfter
+	noPathAfter = 500 * time.Millisecond
+	_, err = r.connect(k, pass)
+	relayOnly, noPathAfter = false, was
+	if err != ErrNoPath {
+		t.Fatalf("got %v", err)
+	}
+	select {
+	case <-a.Done():
+		t.Fatal("the old session has ended")
+	case <-time.After(time.Second):
+	}
+	if r.host.Active() == "" {
+		t.Fatal("the host has dropped the session")
+	}
+	a.mu.Lock()
+	a.img = nil
+	a.mu.Unlock()
+	a.Send(Ctl{T: CMonitor, I: 1})
+	wait(t, "picture", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.cur == 1 })
+}
+
 func TestHostDisconnectIsOnPurpose(t *testing.T) {
 	r := newRig(t)
 	v, err := r.connect(key(), pass)
@@ -387,7 +431,7 @@ func TestDescribeDoesNotWaitForDeadAdapters(t *testing.T) {
 			s.WriteTo(r.Raw, from)
 		}
 	}()
-	pc, err := newPeer([]proto.ICE{{URLs: []string{"stun:" + s.LocalAddr().String(), "stun:127.0.0.1:9"}}})
+	pc, err := newPeer([]proto.ICE{{URLs: []string{"stun:" + s.LocalAddr().String(), "stun:127.0.0.1:9"}}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

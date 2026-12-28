@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+const all = 1 << 30 // no limit on a frame's size
+
 func grab(t testing.TB, f *Fake) *image.RGBA {
 	img, err := f.Grab()
 	if err != nil {
@@ -27,7 +29,7 @@ func diff(a, b *image.RGBA) float64 {
 func TestOnlyChangedTiles(t *testing.T) {
 	f := NewFake(Monitor{W: 1000, H: 700})
 	e := NewEncoder()
-	fr, ok, err := e.Encode(grab(t, f), 70)
+	fr, ok, _, err := e.Encode(grab(t, f), 70, all)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
@@ -38,11 +40,11 @@ func TestOnlyChangedTiles(t *testing.T) {
 	if area != 1000*700 {
 		t.Fatalf("first frame covers %d pixels", area)
 	}
-	if _, ok, _ := e.Encode(grab(t, f), 70); ok {
+	if _, ok, _, _ := e.Encode(grab(t, f), 70, all); ok {
 		t.Fatal("unchanged picture produced a frame")
 	}
 	f.Fill(image.Rect(70, 70, 80, 80), color.RGBA{255, 255, 255, 255})
-	fr, ok, _ = e.Encode(grab(t, f), 70)
+	fr, ok, _, _ = e.Encode(grab(t, f), 70, all)
 	if !ok || len(fr.Rects) != 1 || fr.Rects[0].X != 64 || fr.Rects[0].Y != 64 || fr.Rects[0].W != 64 || fr.Rects[0].H != 64 {
 		t.Fatalf("got %+v", fr.Rects)
 	}
@@ -73,7 +75,7 @@ func TestRoundTripResizeAndRefine(t *testing.T) {
 		_, m := f.Current()
 		x, y := rng.Intn(m.W-60), rng.Intn(m.H-40)
 		f.Fill(image.Rect(x, y, x+rng.Intn(60), y+rng.Intn(40)), color.RGBA{uint8(rng.Int()), 90, 90, 255})
-		fr, ok, err := e.Encode(grab(t, f), 50)
+		fr, ok, _, err := e.Encode(grab(t, f), 50, all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +84,7 @@ func TestRoundTripResizeAndRefine(t *testing.T) {
 		}
 	}
 	rough := diff(grab(t, f), dst)
-	fr, ok, _ := e.Refine()
+	fr, ok, _ := e.Refine(all)
 	if !ok {
 		t.Fatal("nothing to refine")
 	}
@@ -91,13 +93,13 @@ func TestRoundTripResizeAndRefine(t *testing.T) {
 	if rough > 6 || fine > 2 || fine > rough {
 		t.Fatalf("average error rough=%.2f fine=%.2f", rough, fine)
 	}
-	if _, ok, _ := e.Refine(); ok {
+	if _, ok, _ := e.Refine(all); ok {
 		t.Fatal("refined twice")
 	}
 }
 
 func TestMalformedFrame(t *testing.T) {
-	fr, _, _ := NewEncoder().Encode(grab(t, NewFake(Monitor{W: 200, H: 200})), 50)
+	fr, _, _, _ := NewEncoder().Encode(grab(t, NewFake(Monitor{W: 200, H: 200})), 50, all)
 	b := fr.Marshal()
 	for n := 0; n < len(b); n += 7 {
 		if _, err := ParseFrame(b[:n]); err == nil {
@@ -121,7 +123,7 @@ func BenchmarkFullFrame1440x900(b *testing.B) {
 	n := 0
 	for b.Loop() {
 		e.Reset()
-		fr, _, _ := e.Encode(img, 60)
+		fr, _, _, _ := e.Encode(img, 60, all)
 		n = len(fr.Marshal())
 	}
 	b.ReportMetric(float64(n)/1024, "KB/frame")

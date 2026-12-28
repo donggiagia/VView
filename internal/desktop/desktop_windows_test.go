@@ -25,3 +25,12 @@ func TestFollower(t *testing.T) {
 	}()
 	<-done
 }
+
+// Only looks: a test must not change the desktop of whoever runs it.
+func TestWallpaperStatus(t *testing.T) {
+	on, err := Wallpaper()
+	if err != nil {
+		t.Skip(err) // no desktop here
+	}
+	t.Log("background picture on:", on)
+}

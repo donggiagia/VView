@@ -82,6 +82,7 @@ const (
 	ModeNormal = "normal"
 	ModeMax    = "max"
 	ModeFull   = "full" // covers the whole monitor, taskbar included
+	ModeMin    = "min"  // in the taskbar only, to come back as it was
 )
 
 type monitorInfo struct {
@@ -97,6 +98,10 @@ func (w *Window) SetMode(mode string) {
 		h := uintptr(w.v.Window())
 		const style, framed = ^uintptr(15), 0x00CF0000 // GWL_STYLE, WS_OVERLAPPEDWINDOW
 		cur, _, _ := pGetWindowLong.Call(h, style)
+		if mode == ModeMin {
+			pShowWindow.Call(h, 6) // SW_MINIMIZE
+			return
+		}
 		if mode == ModeFull {
 			if cur&framed == 0 {
 				return

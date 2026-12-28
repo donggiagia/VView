@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.4, chỉ chạy trên Windows 10/11 64-bit.
+Xem và điều khiển máy tính Windows từ xa bằng ID và mật khẩu. Đây là bản 0.3.5, chỉ chạy trên Windows 10/11 64-bit.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -37,7 +37,9 @@ Nếu dùng bản không cài: chép `vview.exe` mới vào một thư mục kh�
 
 ## Trong cửa sổ điều khiển
 
-Khi vừa kết nối, app hỏi cách hiển thị: cửa sổ bình thường, phóng to hoặc toàn màn hình. Nếu máy kia có nhiều màn hình thì chọn xem từng màn hình hay tất cả cùng lúc. Đổi lại lúc nào cũng được trên thanh công cụ. Bấm **Thu gọn** để ẩn thanh này cho hình rộng hơn, bấm **Thanh công cụ** ở mép trên để hiện lại. Khi toàn màn hình, thanh luôn thu gọn sẵn.
+Khi vừa kết nối, app hỏi cách hiển thị: cửa sổ bình thường, phóng to hoặc toàn màn hình. Nếu máy kia có nhiều màn hình thì chọn xem từng màn hình hay tất cả cùng lúc. Đổi lại lúc nào cũng được trên thanh công cụ. Bấm **Thu gọn** để ẩn thanh này cho hình rộng hơn, bấm **Thanh công cụ** ở mép trên để hiện lại. Khi toàn màn hình, thanh luôn thu gọn sẵn. Nút **–** cạnh nút **Ngắt** thu cả cửa sổ xuống thanh tác vụ, kể cả khi đang toàn màn hình; phiên vẫn giữ, bấm vào biểu tượng ở thanh tác vụ để mở lại.
+
+Khi mạng chập chờn, hình vẫn giữ nguyên và app báo **Mạng chập chờn, đang tìm đường nối khác…** trong lúc tự nối lại. Mất hẳn thì app thử lại trong 3 phút.
 
 - **Chat (F1):** mở khung chat nhỏ ở góc dưới bên phải. Bấm **»** để thu vào mép phải, chỉ còn nhãn **Chat** kèm số tin chưa đọc; bấm nhãn đó để mở lại. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc chọn **Chat và gửi file** trong menu của biểu tượng ở khay. Cửa sổ này nằm trên các cửa sổ khác, không hiện ở thanh tác vụ, và cũng có nút **»** để thu vào mép phải. Nội dung chat không được lưu lại.
 - **Gửi file:** cả hai bên đều gửi được bằng nút **Gửi file** hoặc kéo thả file vào cửa sổ. Bên nhận luôn được hỏi có nhận không, và nếu nhận thì chọn chỗ lưu. Khi có nhiều file, chọn **Không hỏi lại với các file gửi tiếp trong phiên này** để các file sau vào cùng thư mục. Không trả lời thì file không được lưu. Nếu không có ai ngồi ở máy kia, người điều khiển tự bấm nhận trên màn hình của máy đó. Muốn gửi thư mục thì nén lại trước.
@@ -132,6 +134,7 @@ Thử tại chỗ bằng nhà cung cấp giả: `npx cf dev --mode signin`.
 Khi có người điều khiển, trên máy bị điều khiển:
 
 - Cửa sổ chính tự thu xuống khay. Mở lại lúc nào cũng được.
+- Ảnh nền desktop tạm ẩn để hình truyền nhẹ hơn, và tự hiện lại khi phiên kết thúc. Nếu máy bị tắt ngang giữa phiên thì ảnh nền hiện lại khi VView chạy lần sau.
 - Biểu tượng ở khay có thêm chấm đỏ, rê chuột vào thì thấy ID đang điều khiển, và Windows hiện một thông báo ngắn. Nếu máy tắt thông báo của Windows thì chỉ còn chấm đỏ.
 - Bấm chuột phải vào biểu tượng để chọn **Ngắt điều khiển từ xa** hoặc **Chat và gửi file**.
 
@@ -166,4 +169,4 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.4` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.3.5` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.

@@ -54,8 +54,9 @@ func desk(name, what string, args []string) {
 			var r [4]int32
 			rect.Call(w, uintptr(unsafe.Pointer(&r)))
 			ex, _, _ := user.NewProc("GetWindowLongPtrW").Call(w, ^uintptr(19))
-			fmt.Printf("%q at %d,%d size %dx%d%s%s\n", title, r[0], r[1], r[2]-r[0], r[3]-r[1],
-				map[bool]string{true: " not in taskbar"}[ex&0x80 != 0], map[bool]string{true: " topmost"}[ex&8 != 0])
+			icon, _, _ := user.NewProc("IsIconic").Call(w)
+			fmt.Printf("%q at %d,%d size %dx%d%s%s%s\n", title, r[0], r[1], r[2]-r[0], r[3]-r[1],
+				map[bool]string{true: " not in taskbar"}[ex&0x80 != 0], map[bool]string{true: " topmost"}[ex&8 != 0], map[bool]string{true: " minimized"}[icon != 0])
 		case what == "close" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF060, 0)
 			fmt.Println("closed", title)
@@ -89,6 +90,8 @@ func desk(name, what string, args []string) {
 		case what == "minimize" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF020, 0)
 			fmt.Println("minimized", title)
+		case what == "restore" && title == strings.Join(args, " "):
+			post.Call(w, 0x112, 0xF120, 0) // as a click in the taskbar does
 		}
 		return 1
 	}), 0)

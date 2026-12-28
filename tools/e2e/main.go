@@ -25,7 +25,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/jpeg"
+	_ "image/jpeg"
 	"math"
 	"math/rand"
 	"os"
@@ -120,6 +120,10 @@ func into(dir string) func(context.Context, session.Item) session.Answer {
 func main() {
 	a := os.Args[1:]
 	_, key, _ := ed25519.GenerateKey(nil)
+	if s := os.Getenv("E2E_KEY"); s != "" { // the same machine each time
+		sum := sha256.Sum256([]byte(s))
+		key = ed25519.NewKeyFromSeed(sum[:])
+	}
 	ctx := context.Background()
 	switch a[0] {
 	case "info":
@@ -234,7 +238,10 @@ func main() {
 					return
 				}
 				for _, r := range f.Rects {
-					if _, err := jpeg.DecodeConfig(bytes.NewReader(r.JPEG)); err != nil {
+					if r.Move {
+						continue
+					}
+					if _, _, err := image.DecodeConfig(bytes.NewReader(r.Data)); err != nil {
 						bad.Add(1)
 					}
 				}

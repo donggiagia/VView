@@ -12,6 +12,7 @@ import (
 
 	"vview/internal/about"
 	"vview/internal/autostart"
+	"vview/internal/core"
 	"vview/internal/i18n"
 	"vview/internal/secret"
 	"vview/internal/service"
@@ -108,6 +109,7 @@ func remove(dir string) {
 	if !stopOthers(dir) {
 		return
 	}
+	core.RestoreWallpaper(dir)
 	if os.Getenv("VVIEW_DATA_DIR") == "" {
 		autostart.Default.Set(false)
 		autostart.Default.Once(false)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -211,7 +212,8 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 			send(packet{K: pkFail, Err: "busy"})
 			return
 		}
-		old.end(false) // the same viewer is reconnecting
+		// The same viewer is coming back. The old connection may yet recover,
+		// so it stays until the new one is there.
 	}
 	ice := c.ICE
 	if c.Send(proto.Msg{Type: proto.TTurn, SID: in.SID}) == nil {
@@ -229,26 +231,30 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	if send(packet{K: pkE, D: keys.Seal(b)}) != nil {
 		return
 	}
-	sealed, err := p.next(ctx, pkE)
-	if err != nil {
-		return
-	}
-	b, err = keys.Open(sealed)
-	var offer webrtc.SessionDescription
-	if err != nil || json.Unmarshal(b, &offer) != nil {
-		return
-	}
 	s := &hostSession{h: h, from: in.From, email: proto.CleanEmail(in.Email), sel: make(chan int, 4), watch: make(chan bool, 4), acks: make(chan uint32, 16)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	if s.pc, err = newPeer(ice); err != nil {
+	if s.pc, err = newPeer(ice, true); err != nil {
 		return
 	}
 	s.setup()
+	sealed, err := p.next(ctx, pkE)
+	if err == nil {
+		b, err = keys.Open(sealed)
+	}
+	var offer webrtc.SessionDescription
+	if err != nil || json.Unmarshal(b, &offer) != nil {
+		discard(s.pc)
+		return
+	}
+	theirs := offer.SDP
+	offer.SDP, _, _ = split(theirs, "")
 	if err = s.pc.SetRemoteDescription(offer); err == nil {
 		var ans webrtc.SessionDescription
 		if ans, err = s.pc.CreateAnswer(nil); err == nil {
 			if b, err = describe(s.pc, ans); err == nil {
 				err = send(packet{K: pkE, D: keys.Seal(b)})
+				_, first, late := split(theirs, s.pc.LocalDescription().SDP)
+				tryAddresses(s.pc, first, late)
 			}
 		}
 	}
@@ -263,7 +269,8 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 		return
 	}
 	h.mu.Lock()
-	if h.active != nil { // someone else got in meanwhile
+	old = h.active
+	if old != nil && old.from != in.From { // someone else got in meanwhile
 		h.mu.Unlock()
 		discard(s.pc)
 		return
@@ -271,8 +278,13 @@ func (h *Host) accept(ctx context.Context, c *relay.Client, in proto.Msg, p *pen
 	h.active = s
 	h.mu.Unlock()
 	established = true
-	logf("session started by %s", in.From)
-	h.changed(in.From)
+	if old != nil {
+		old.end(false)
+		logf("session with %s goes on, %s", in.From, path(s.pc))
+	} else {
+		logf("session started by %s, %s", in.From, path(s.pc))
+		h.changed(in.From)
+	}
 	go s.run()
 }
 
@@ -409,6 +421,8 @@ type hostSession struct {
 	acks  chan uint32
 	talk  *talk
 
+	moves, png atomic.Bool // what the viewer can do with pictures
+
 	audioMu  sync.Mutex
 	audio    *webrtc.DataChannel
 	audioOff context.CancelFunc // set while sound is being sent
@@ -491,6 +505,10 @@ func (s *hostSession) control(b []byte) {
 				s.ctl.sendCtl(Ctl{T: CRefused})
 			}
 		}
+	case CCaps:
+		can := strings.Fields(c.S)
+		s.moves.Store(slices.Contains(can, capMove))
+		s.png.Store(slices.Contains(can, capPNG))
 	case CRelease:
 		s.keys.ReleaseAll()
 	case CAck:
@@ -614,10 +632,14 @@ func (s *hostSession) end(tell bool) {
 }
 
 const (
-	framePause  = 40 * time.Millisecond // at most 25 pictures a second
+	framePause  = 33 * time.Millisecond // at most 30 pictures a second
 	blockedWait = 500 * time.Millisecond
 	settleAfter = 400 * time.Millisecond
-	maxInFlight = 3
+
+	// Quality while things change; Refine sharpens the picture once still.
+	qualityFirst = 50
+	qualityLeast = 35
+	qualityMost  = 70
 )
 
 // shot is one capture together with what was true at that moment.
@@ -686,8 +708,8 @@ func (s *hostSession) run() {
 	go s.capture(want, shots)
 
 	enc := screen.NewEncoder()
-	quality := 65
-	flight := map[uint32]time.Time{}
+	quality := qualityFirst
+	line := newPace(time.Now, trip(s.pc))
 	var mons []screen.Monitor
 	curMon := -1
 	cursor := ""
@@ -697,19 +719,6 @@ func (s *hostSession) run() {
 	lastChange := time.Now()
 	next := time.Now()
 
-	acked := func(n uint32) {
-		t, ok := flight[n]
-		if !ok {
-			return
-		}
-		delete(flight, n)
-		switch d := time.Since(t); {
-		case d > 500*time.Millisecond:
-			quality = max(quality-10, 35)
-		case d < 200*time.Millisecond:
-			quality = min(quality+3, 70) // Refine sharpens it once still
-		}
-	}
 	ask := func() {
 		asked = true
 		next = time.Now().Add(framePause)
@@ -719,7 +728,7 @@ func (s *hostSession) run() {
 
 	for {
 		var timer <-chan time.Time
-		if !paused && !asked && len(flight) < maxInFlight {
+		if !paused && !asked && line.room() > 0 {
 			timer = time.After(time.Until(next))
 		}
 		var sh shot
@@ -727,7 +736,7 @@ func (s *hostSession) run() {
 		case <-s.ctx.Done():
 			return
 		case n := <-s.acks:
-			acked(n)
+			line.acked(n)
 			continue
 		case sel = <-s.sel:
 			s.keys.ReleaseAll()
@@ -737,7 +746,7 @@ func (s *hostSession) run() {
 			paused = !on
 			// Start over: the viewer has been looking at something else.
 			enc.Reset()
-			clear(flight)
+			line.forget()
 			curMon, cursor, blocked = -1, "", false
 			next = time.Now()
 			continue
@@ -782,22 +791,35 @@ func (s *hostSession) run() {
 			cursor = sh.cursor
 			s.ctl.sendCtl(Ctl{T: CCursor, S: cursor})
 		}
-		if time.Now().After(next) && len(flight)+1 < maxInFlight {
+		room := line.room()
+		if room == 0 {
+			continue // the next picture will be newer
+		}
+		if time.Now().After(next) && line.under > 0 {
 			ask() // running behind: capture the next picture while this one compresses
 		}
-		f, ok, err := enc.Encode(sh.img, quality)
-		if err == nil && ok {
+		enc.Moves, enc.PNG = s.moves.Load(), s.png.Load()
+		f, ok, more, err := enc.Encode(sh.img, quality, room)
+		switch {
+		case err != nil:
+		case ok:
 			lastChange = time.Now()
-		} else if err == nil && len(flight) == 0 && time.Since(lastChange) > settleAfter {
-			f, ok, err = enc.Refine()
+			if more {
+				quality = max(quality-5, qualityLeast)
+			} else {
+				quality = min(quality+2, qualityMost)
+			}
+		case line.under == 0 && time.Since(lastChange) > settleAfter:
+			f, ok, err = enc.Refine(room / 2)
 		}
 		if err != nil {
 			logf("encode: %v", err)
 			return
 		}
 		if ok {
-			flight[f.Seq] = time.Now()
-			if s.video.send(f.Marshal()) != nil {
+			b := f.Marshal()
+			line.sent(f.Seq, len(b))
+			if s.video.send(b) != nil {
 				return
 			}
 		}

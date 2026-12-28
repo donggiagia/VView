@@ -146,15 +146,21 @@ func (c *Client) read() {
 	}
 }
 
+// A machine whose link has died cannot be reached until it notices.
+const (
+	pingEvery = 12 * time.Second
+	pingWait  = 8 * time.Second
+)
+
 func (c *Client) ping() {
-	t := time.NewTicker(20 * time.Second)
+	t := time.NewTicker(pingEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-t.C:
-			ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(c.ctx, pingWait)
 			err := c.ws.Ping(ctx)
 			cancel()
 			if err != nil {
