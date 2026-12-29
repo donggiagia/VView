@@ -3,6 +3,7 @@
 //   node page.js PORT signin SHOT_DIR SERVER LOG ID PASSWORD   languages, saved list and signing
 //                                       in, with "cf dev --mode signin" writing to LOG
 //   node page.js PORT host SHOT_DIR     chat and main windows, opposite "e2e talk"
+//   node page.js PORT wake SHOT_DIR     sleep and waking, with part of the page's data folder in WEBDIR
 const fs = require('fs');
 const [port, what, dir] = process.argv.slice(2);
 const sleep = t => new Promise(r => setTimeout(r, t));
@@ -234,6 +235,71 @@ async function drop() {
   h.kill();
 }
 
+// This machine goes to sleep, which cuts every connection of the page, also the
+// one to VView itself. Ending WebView2's network process does the same.
+async function wake() {
+  const { spawn, execFileSync } = require('child_process');
+  const nap = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', `$p = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+    Where-Object { $_.CommandLine -like '*NetworkService*' -and $_.CommandLine -like "*$env:WEBDIR*" }); $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; $p.Count`]).toString().trim();
+  const again = () => spawn(process.env.E2E, ['host', process.env.SRV, 'testpass99'], { stdio: 'ignore' });
+  const p = await open('viewer.html'); // the other machine is off
+  const ways = "['#connect','#close'].every(q=>document.querySelector(q)?.checkVisibility())";
+  await p.until('not there: offers to connect again or close', ways, 30000);
+  await p.shot('w0-off');
+  console.log('     processes ended:', nap());
+  await sleep(1500);
+  check('the same after sleep', await p.js(ways));
+  let h = again();
+  await sleep(1500);
+  await p.click('#connect');
+  await p.until('connected', "document.getElementById('veil').hidden");
+  if (bad) return;
+  await p.until('asks how to show it', "document.getElementById('dview').open");
+  await sleep(200);
+  await p.click('[value=full]');
+  await p.click('#dview .primary');
+  await p.until('full screen', 'innerWidth===screen.width && innerHeight===screen.height');
+  const sum = "(()=>{const d=ctx.getImageData(0,400,1440,80).data;let s=0;for(let i=0;i<d.length;i+=40)s=(s*31+d[i])|0;return s})()";
+  const moves = async () => { const a = await p.js(sum); await sleep(700); return a !== await p.js(sum); };
+  const back = async (name, ms = 15000) => { await p.until(name, "live && document.getElementById('veil').hidden", ms); await sleep(500); check('the picture moves', await moves()); };
+  const title = 'VView ' + await p.js("document.getElementById('peer').textContent");
+  const line = () => desk('list').split('\n').find(l => l.startsWith(`"${title}"`)) || 'gone';
+  check('the picture moves', await moves());
+  check('full screen can be minimized from the taskbar', !line().includes('without'), line());
+
+  await p.js("veils=0;new MutationObserver(()=>{if(!document.getElementById('veil').hidden)veils++}).observe(document.getElementById('veil'),{attributes:true})");
+  console.log('     processes ended:', nap());
+  await p.until('notices', 'veils>0');
+  await p.shot('w1-woke');
+  await back('comes back by itself');
+  await p.shot('w2-back');
+  check('still full screen, nothing asked', await p.js("innerWidth===screen.width && !document.querySelector('dialog[open]')"));
+  await p.click('#pull');
+  await p.click('#min');
+  await sleep(500);
+  check('can be minimized', line().includes(' minimized'), line());
+  desk('restore', title);
+  await sleep(500);
+  await p.js("send({t:'chat',s:'ping'})");
+  await p.until('chat works', "[...document.querySelectorAll('.theirs')].some(e=>e.textContent.includes('pong'))");
+
+  h.kill(); // the other machine is gone, and this one sleeps meanwhile
+  await p.until('says that it is gone', "!document.getElementById('veil').hidden", 40000);
+  check('offers both ways out', await p.js(ways));
+  await p.shot('w3-gone');
+  console.log('     processes ended:', nap());
+  await sleep(1500);
+  h = again();
+  await back('comes back once it is there');
+
+  await p.js("ws.onclose=null;ws.close()"); // the page is lost to VView for good
+  await sleep(500);
+  desk('close', title);
+  await sleep(1500);
+  check('the taskbar closes it then', line() === 'gone', line());
+  h.kill();
+}
+
 async function host() {
   const asked = await appears(question);
   check('asked about the file', asked);
@@ -377,4 +443,4 @@ async function signin() {
   check('no page errors', !odd.length, odd.join('\n'));
 }
 
-({ viewer, host, quit, signin, drop })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });
+({ viewer, host, quit, signin, drop, wake })[what]().then(() => process.exit(bad ? 1 : 0), e => { console.log('BAD ', e); process.exit(1); });

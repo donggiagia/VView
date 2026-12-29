@@ -1,6 +1,6 @@
 # VView
 
-Xem và điều khiển máy tính từ xa bằng ID và mật khẩu. Đây là bản 0.4.0, chạy trên Windows 10/11 64-bit và Xubuntu/Ubuntu 24.04 64-bit với màn hình X11. Windows và Linux điều khiển được lẫn nhau.
+Xem và điều khiển máy tính từ xa bằng ID và mật khẩu. Đây là bản 0.4.1, chạy trên Windows 10/11 64-bit và Xubuntu/Ubuntu 24.04 64-bit với màn hình X11. Windows và Linux điều khiển được lẫn nhau.
 
 (C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com
 
@@ -79,7 +79,7 @@ Nếu dùng bản không cài: chép `vview.exe` mới vào một thư mục kh�
 
 Khi vừa kết nối, app hỏi cách hiển thị: cửa sổ bình thường, phóng to hoặc toàn màn hình. Nếu máy kia có nhiều màn hình thì chọn xem từng màn hình hay tất cả cùng lúc. Đổi lại lúc nào cũng được trên thanh công cụ. Bấm **Thu gọn** để ẩn thanh này cho hình rộng hơn, bấm **Thanh công cụ** ở mép trên để hiện lại. Khi toàn màn hình, thanh luôn thu gọn sẵn. Nút **–** cạnh nút **Ngắt** thu cả cửa sổ xuống thanh tác vụ, kể cả khi đang toàn màn hình; phiên vẫn giữ, bấm vào biểu tượng ở thanh tác vụ để mở lại.
 
-Khi mạng chập chờn, hình vẫn giữ nguyên và app báo **Mạng chập chờn, đang tìm đường nối khác…** trong lúc tự nối lại. Mất hẳn thì app thử lại trong 3 phút.
+Khi mạng chập chờn, hình vẫn giữ nguyên và app báo **Mạng chập chờn, đang tìm đường nối khác…** trong lúc tự nối lại. Mất hẳn thì app thử lại trong 3 phút. Trong lúc đó có nút **Kết nối lại** để nối ngay và nút **Đóng**. Gập laptop hoặc để máy ngủ thì phiên bị ngắt, mở máy lên app tự nối lại.
 
 - **Chat (F1):** mở khung chat nhỏ ở góc dưới bên phải. Bấm **»** để thu vào mép phải, chỉ còn nhãn **Chat** kèm số tin chưa đọc; bấm nhãn đó để mở lại. Trên máy bị điều khiển, cửa sổ chat tự hiện khi có tin nhắn hoặc file, hoặc chọn **Chat và gửi file** trong menu của biểu tượng ở khay. Cửa sổ này nằm trên các cửa sổ khác, không hiện ở thanh tác vụ, và cũng có nút **»** để thu vào mép phải. Nội dung chat không được lưu lại.
 - **Gửi file:** cả hai bên đều gửi được bằng nút **Gửi file** hoặc kéo thả file vào cửa sổ. Bên nhận luôn được hỏi có nhận không, và nếu nhận thì chọn chỗ lưu. Khi có nhiều file, chọn **Không hỏi lại với các file gửi tiếp trong phiên này** để các file sau vào cùng thư mục. Không trả lời thì file không được lưu. Nếu không có ai ngồi ở máy kia, người điều khiển tự bấm nhận trên màn hình của máy đó. Muốn gửi thư mục thì nén lại trước.
@@ -209,6 +209,6 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.4.0` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.4.1` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
 
 Lệnh này tạo luôn bản Linux và tệp `.deb`, không cần máy Linux. Mỗi lần đẩy mã lên GitHub, bản Linux được cài và chạy thử trên Ubuntu 24.04 với desktop Xfce (`.github/workflows/linux.yml`).

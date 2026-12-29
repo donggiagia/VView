@@ -55,8 +55,10 @@ func desk(name, what string, args []string) {
 			rect.Call(w, uintptr(unsafe.Pointer(&r)))
 			ex, _, _ := user.NewProc("GetWindowLongPtrW").Call(w, ^uintptr(19))
 			icon, _, _ := user.NewProc("IsIconic").Call(w)
-			fmt.Printf("%q at %d,%d size %dx%d%s%s%s\n", title, r[0], r[1], r[2]-r[0], r[3]-r[1],
-				map[bool]string{true: " not in taskbar"}[ex&0x80 != 0], map[bool]string{true: " topmost"}[ex&8 != 0], map[bool]string{true: " minimized"}[icon != 0])
+			style, _, _ := user.NewProc("GetWindowLongPtrW").Call(w, ^uintptr(15))
+			fmt.Printf("%q at %d,%d size %dx%d%s%s%s%s\n", title, r[0], r[1], r[2]-r[0], r[3]-r[1],
+				map[bool]string{true: " not in taskbar"}[ex&0x80 != 0], map[bool]string{true: " topmost"}[ex&8 != 0], map[bool]string{true: " minimized"}[icon != 0],
+				map[bool]string{true: " without a minimize button"}[style&0x20000 == 0]) // the taskbar goes by that
 		case what == "close" && title == strings.Join(args, " "):
 			post.Call(w, 0x112, 0xF060, 0)
 			fmt.Println("closed", title)

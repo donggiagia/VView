@@ -3,7 +3,7 @@ package about
 
 const (
 	Name      = "VView"
-	Version   = "0.4.0"
+	Version   = "0.4.1"
 	Copyright = "(C)Copyright 2027 by David Le. Phone/Zalo/Whatsapp: +84909727011 - E-mail: donggiagia68@gmail.com"
 )
 

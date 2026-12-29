@@ -1,11 +1,26 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
-const ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/viewer\.html.*$/, 'ws/view'));
-ws.binaryType = 'arraybuffer';
 let live = false, block = false, weak = false, noteTimer = 0, can = new Set();
 
-const send = o => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
+// The line to VView itself. All lines of a page are cut when this machine goes
+// to sleep, so it is made again, and what was pressed meanwhile is sent then.
+let ws;
+const later = new Map();
+function join() {
+  ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/viewer\.html.*$/, 'ws/view'));
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { for (const o of later.values()) send(o); later.clear(); };
+  ws.onmessage = hear;
+  ws.onclose = () => {
+    if (live) state({ s: 'retry', msg: 'Mất kết nối, đang nối lại…' });
+    setTimeout(join, 300);
+  };
+}
+const send = o => {
+  if (ws.readyState === 1) ws.send(JSON.stringify(o));
+  else if (['close', 'retry', 'window'].includes(o.t)) later.set(o.t, o);
+};
 const input = e => { if (live) send({ t: 'in', e }); };
 
 // Pictures are painted strictly in order: each one builds on the last.
@@ -35,7 +50,7 @@ async function paint(buf) {
   send({ t: 'ack', n: seq });
 }
 
-ws.onmessage = m => {
+function hear(m) {
   if (typeof m.data !== 'string') {
     if (new DataView(m.data).getUint32(0) === 0xFFFFFFFF) return heard(m.data.slice(4));
     queue = queue.then(() => paint(m.data)).catch(oops);
@@ -59,8 +74,7 @@ ws.onmessage = m => {
     case 'reboot': return note(tr(c.s) || t('Máy kia sắp khởi động lại'), 8000);
     case 'refuse': return note(t('Windows chặn thao tác này: cửa sổ đang chạy quyền quản trị'), 4000);
   }
-};
-ws.onclose = () => state({ s: 'ended', msg: 'Phiên đã kết thúc' });
+}
 
 function note(text, ms) {
   clearTimeout(noteTimer);
@@ -92,8 +106,7 @@ function state(c) {
   $('veil').hidden = live;
   showTalk(!$('talk').hidden);
   $('msg').textContent = tr(c.msg);
-  const stopped = c.s === 'error' || c.s === 'ended';
-  $('choices').hidden = !stopped || ws.readyState !== 1;
+  $('connect').hidden = c.s === 'connecting';
   $('pw').hidden = !c.askpw;
   if (c.askpw) { $('pw').value = ''; $('pw').focus(); }
   if (live) { focused(document.hasFocus()); block = false; note(''); if (!$('talk').contains(document.activeElement)) canvas.focus(); }
@@ -344,3 +357,5 @@ addEventListener('blur', () => {
   if (live) send({ t: 'rel' });
   held.clear();
 });
+
+join();

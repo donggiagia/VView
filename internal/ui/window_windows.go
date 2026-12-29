@@ -88,7 +88,9 @@ type monitorInfo struct {
 func (w *Window) SetMode(mode string) {
 	w.v.Dispatch(func() {
 		h := uintptr(w.v.Window())
-		const style, framed = ^uintptr(15), 0x00CF0000 // GWL_STYLE, WS_OVERLAPPEDWINDOW
+		// GWL_STYLE; caption, thick frame and maximize box. The rest stays, or
+		// the taskbar could not minimize or close it.
+		const style, framed = ^uintptr(15), 0x00C50000
 		cur, _, _ := pGetWindowLong.Call(h, style)
 		if mode == ModeMin {
 			pShowWindow.Call(h, 6) // SW_MINIMIZE

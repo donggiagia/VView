@@ -115,14 +115,18 @@ const (
 
 type viewer struct {
 	viewerInit
-	page  *websocket.Conn
-	ctx   context.Context
+	start sync.Once
+	ctx   context.Context // ends with the window
 	retry chan string
+	back  chan struct{} // the page has returned
 	close func()
 	// window changes how the window fills the screen.
 	window func(mode string)
 
 	mu     sync.Mutex
+	page   *page // nil while there is none
+	state  pageState
+	missed []any // what the page has yet to hear
 	live   *line
 	out    sync.Mutex       // held while writing a picture, or changing live
 	reboot bool             // the other machine is restarting
@@ -133,7 +137,10 @@ type viewer struct {
 // RunViewer is the process of one remote-control window.
 func RunViewer() error {
 	in := bufio.NewReader(os.Stdin)
-	v := &viewer{retry: make(chan string, 1), files: map[int64]string{}}
+	v := &viewer{retry: make(chan string, 1), back: make(chan struct{}, 1), files: map[int64]string{}}
+	var end context.CancelFunc
+	v.ctx, end = context.WithCancel(context.Background())
+	defer end()
 	if err := readInit(in, &v.viewerInit); err != nil {
 		return err
 	}
@@ -142,10 +149,7 @@ func RunViewer() error {
 	if err != nil {
 		return err
 	}
-	var once sync.Once
-	l.Handle("/ws/view", func(rw http.ResponseWriter, r *http.Request) {
-		once.Do(func() { v.serve(rw, r) })
-	})
+	l.Handle("/ws/view", v.serve)
 	ui.Upload(l, "/api/upload", func(ctx context.Context, name string, size int64, r io.Reader) error {
 		s := v.session()
 		if s == nil {
@@ -171,10 +175,11 @@ func RunViewer() error {
 
 // askClose has the page ask before a live session is ended. Closing again
 // after a moment without an answer goes through, in case the page is stuck.
+// Without a page there is nobody to ask.
 func (v *viewer) askClose() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.live == nil || (!v.asked.IsZero() && time.Since(v.asked) > 3*time.Second) {
+	if v.live == nil || v.page == nil || (!v.asked.IsZero() && time.Since(v.asked) > 3*time.Second) {
 		return false
 	}
 	if v.asked.IsZero() {
@@ -217,15 +222,73 @@ type pageState struct {
 	Peer  string `json:"peer,omitempty"`
 }
 
-func (v *viewer) tell(x any) {
+// page is a connection from the page. When this machine goes to sleep all
+// connections of a page are cut, this one too, and it makes another later.
+type page struct {
+	ws  *websocket.Conn
+	ctx context.Context
+}
+
+// write reports whether there was a page to write to.
+func (v *viewer) write(kind websocket.MessageType, b []byte) bool {
 	v.mu.Lock()
-	page := v.page
+	p := v.page
 	v.mu.Unlock()
-	if page == nil {
-		return // the page has not called yet
+	return p != nil && p.ws.Write(p.ctx, kind, b) == nil
+}
+
+func (v *viewer) tell(x any) {
+	if st, ok := x.(pageState); ok {
+		v.mu.Lock()
+		v.state = st
+		v.mu.Unlock()
 	}
 	b, _ := json.Marshal(x)
-	page.Write(v.ctx, websocket.MessageText, b)
+	v.write(websocket.MessageText, b)
+}
+
+// attach makes p the page. A session that was live starts anew: what the old
+// page had yet to answer for is lost, and mostly the line is dead as well.
+func (v *viewer) attach(p *page) {
+	v.mu.Lock()
+	old, live, missed := v.page, v.live, v.missed
+	v.page, v.missed, v.asked = p, nil, time.Time{}
+	first := v.state.T == ""
+	if live != nil {
+		v.state = pageState{T: "state", S: "retry", Msg: "Mất kết nối, đang nối lại…"}
+	}
+	if !first { // before anyone else writes to it
+		st := v.state
+		st.Peer = proto.FormatID(v.Target)
+		for _, x := range append([]any{st}, missed...) {
+			b, _ := json.Marshal(x)
+			p.ws.Write(p.ctx, websocket.MessageText, b)
+		}
+	}
+	v.mu.Unlock()
+	if first {
+		return
+	}
+	log.Printf("the page is back")
+	if old != nil {
+		old.ws.CloseNow()
+	}
+	select {
+	case v.back <- struct{}{}:
+	default:
+	}
+	if live != nil {
+		live.Abandon()
+	}
+}
+
+func (v *viewer) detach(p *page) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.page == p {
+		v.page = nil
+		log.Printf("the page is gone")
+	}
 }
 
 func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
@@ -234,12 +297,12 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.SetReadLimit(1 << 16)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(v.ctx)
 	defer cancel()
-	v.mu.Lock()
-	v.page, v.ctx = ws, ctx
-	v.mu.Unlock()
-	go v.drive()
+	p := &page{ws, ctx}
+	v.attach(p)
+	defer v.detach(p)
+	v.start.Do(func() { go v.drive() })
 	for {
 		_, b, err := ws.Read(ctx)
 		if err != nil {
@@ -317,7 +380,7 @@ func (v *viewer) connect(ctx context.Context) (*line, error) {
 			v.out.Lock() // each picture builds on the last of the same connection
 			defer v.out.Unlock()
 			if v.isLive(l) {
-				v.page.Write(v.ctx, websocket.MessageBinary, b)
+				v.write(websocket.MessageBinary, b)
 			}
 		},
 		OnWeak: func(on bool) {
@@ -345,7 +408,12 @@ func (v *viewer) connect(ctx context.Context) (*line, error) {
 				v.files[it.ID] = it.Path
 				v.mu.Unlock()
 			}
-			v.tell(map[string]any{"t": "item", "item": it})
+			x := map[string]any{"t": "item", "item": it}
+			if b, _ := json.Marshal(x); !v.write(websocket.MessageText, b) {
+				v.mu.Lock()
+				v.missed = append(v.missed, x)
+				v.mu.Unlock()
+			}
 		},
 		Save: func(ctx context.Context, it session.Item) session.Answer {
 			return askSave(ctx, v.Dir, proto.FormatID(v.Target), it)
@@ -353,7 +421,7 @@ func (v *viewer) connect(ctx context.Context) (*line, error) {
 		OnAudio: func(b []byte) { // told from a picture by a number no picture has
 			<-up
 			if v.isLive(l) {
-				v.page.Write(v.ctx, websocket.MessageBinary, append([]byte{255, 255, 255, 255}, b...))
+				v.write(websocket.MessageBinary, append([]byte{255, 255, 255, 255}, b...))
 			}
 		},
 	})
@@ -463,6 +531,9 @@ func (v *viewer) drive() {
 		if err == nil {
 			json.NewEncoder(os.Stdout).Encode(v.Password)
 			deadline, first, pause = time.Time{}, time.Time{}, time.Second
+			for len(v.retry) > 0 { // pressed for the connection that now is there
+				<-v.retry
+			}
 			s = v.watch(s)
 			v.mu.Lock()
 			v.live = nil
@@ -478,6 +549,13 @@ func (v *viewer) drive() {
 		if v.ctx.Err() != nil {
 			return
 		}
+		select {
+		case <-v.back: // the time asleep does not count
+			if d := time.Now().Add(reconnectFor); !deadline.IsZero() && deadline.Before(d) {
+				deadline = d
+			}
+		default:
+		}
 		if passing(err) && time.Now().Before(first) {
 			time.Sleep(pause)
 			continue
@@ -491,10 +569,15 @@ func (v *viewer) drive() {
 				pause = rebootPause
 			}
 			v.tell(st)
-			time.Sleep(pause)
+			select {
+			case <-time.After(pause):
+			case <-v.retry: // cannot wait
+				v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…"})
+			}
 			pause = min(pause*3/2, maxPause)
 			continue
 		}
+		dropped := !deadline.IsZero() && passing(err)
 		deadline = time.Time{}
 		st := pageState{T: "state", S: "error", AskPw: wrong}
 		if err == nil {
@@ -503,15 +586,22 @@ func (v *viewer) drive() {
 			st.Msg = err.Error()
 		}
 		v.tell(st)
-		select {
-		case <-v.ctx.Done():
-			return
-		case pw := <-v.retry:
-			if pw != "" {
-				v.Password = pw
+		for waiting := true; waiting; {
+			select {
+			case <-v.ctx.Done():
+				return
+			case <-v.back: // awake again, when the time was up already
+				if dropped {
+					deadline, waiting = time.Now().Add(reconnectFor), false
+				}
+			case pw := <-v.retry:
+				if pw != "" {
+					v.Password = pw
+				}
+				first, waiting = time.Now().Add(firstFor), false
 			}
-			first = time.Now().Add(firstFor)
-			v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…"})
 		}
+		pause = time.Second
+		v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…"})
 	}
 }

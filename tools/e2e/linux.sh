@@ -144,6 +144,12 @@ shot 8-viewer-after
 at "$V" 720 20; sleep 3; shot 8-sound; pactl list short sink-inputs; pactl list sink-inputs | grep -i "application.name\|corked"
 is "sound is played" grep -qi "webkit\|vview" <(pactl list sink-inputs)
 grep -i "warn\|error" "$W/viewer.txt" | head -20
+L=$W/v/V/vview.log
+N=$(grep -c "viewing" "$L"); pkill -f WebKitNetworkPro # cuts the page off, as sleep does on Windows
+is "the page returns" soon grep -q "the page is back" "$L"
+for _ in $(seq 40); do [ "$(grep -c viewing "$L")" -gt "$N" ] && break; sleep .25; done; sleep 2; shot 8-back
+at "$V" 590 300; sleep .5; xdotool key z; sleep 1
+is "and the session with it" grep -q "input.*Code:KeyZ Down:true" host.txt
 at "$V" 1170 -14; sleep 1.5; shot 9-leaving
 is "closing asks first" xdotool getwindowname "$V"
 

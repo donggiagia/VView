@@ -2,7 +2,7 @@
 
 Cập nhật cuối mỗi buổi làm việc. Không ghi mật khẩu, khóa hay dữ liệu thật của khách vào tệp này.
 
-Cập nhật lần cuối: 2026-12-28
+Cập nhật lần cuối: 2026-12-29
 
 ## Đã làm
 
@@ -68,6 +68,11 @@ Cập nhật lần cuối: 2026-12-28
   - mỗi lần đẩy mã, GitHub Actions cài tệp `.deb` lên Ubuntu 24.04 có desktop Xfce rồi thử: tự kiểm tra, xem và gõ tiếng Việt, chép dán, âm thanh, ẩn ảnh nền, chat, nhận file, thu khung chat, tự mở lại khi bị tắt ngang, điều khiển máy khác, thoát khi đăng xuất. Lần chạy cuối đạt hết.
 - **Bản 0.4.0, nhật ký lỗi** cho cả hai hệ: ghi từng bước kết nối, đường đi, lúc mạng im hoặc đứt, tốc độ mỗi phút, đổi mạng, máy ngủ, lỗi của trang. Nút **Lưu nhật ký lỗi** trong **Giới thiệu** gom thành một tệp; ID chỉ còn ba số cuối, IP, email và tên người dùng được che.
 - **Đã đăng bản 0.4.0 lên [GitHub Releases](https://github.com/donggiagia/VView/releases/)** cho mọi người tải: tệp cài đặt Windows và tệp `.deb`.
+- **Bản 0.4.1, máy điều khiển ngủ rồi dậy:**
+  - trước đây gập laptop khi đang điều khiển thì cửa sổ chết hẳn: Windows cắt mọi đường nối của trang, kể cả đường tới chính VView, nên không nút nào còn tác dụng. Nay trang tự nối lại với VView rồi phiên tự nối lại, giữ kiểu hiển thị và màn hình đã chọn;
+  - nút **Kết nối lại** và **Đóng** hiện mỗi khi mất kết nối hoặc phiên đã dừng, kể cả trong lúc app đang tự thử lại;
+  - khi toàn màn hình, thu nhỏ và đóng được từ thanh tác vụ;
+  - `page.js … wake` thử tình huống này bằng cách tắt tiến trình mạng của WebView2. Chưa thử bằng cách gập laptop thật.
 - **Sửa `vview-server`:** máy vừa nhận ID có thể bị báo "không trực tuyến" trong tích tắc. Máy chủ Cloudflare không bị.
 - **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
