@@ -144,7 +144,7 @@ shot 8-viewer-after
 at "$V" 720 20; sleep 3; shot 8-sound; pactl list short sink-inputs; pactl list sink-inputs | grep -i "application.name\|corked"
 is "sound is played" grep -qi "webkit\|vview" <(pactl list sink-inputs)
 grep -i "warn\|error" "$W/viewer.txt" | head -20
-L=$W/viewer.txt # where the window writes its log
+L=$D/vview.log
 N=$(grep -c "viewing" "$L"); pkill -f WebKitNetworkPro # cuts the page off, as sleep does on Windows
 is "the page returns" soon grep -q "the page is back" "$L"
 for _ in $(seq 40); do [ "$(grep -c viewing "$L")" -gt "$N" ] && break; sleep .25; done; sleep 2; shot 8-back
@@ -155,7 +155,6 @@ is "closing asks first" xdotool getwindowname "$V"
 
 echo "== the end"
 cp "$D/vview.log" "$SHOTS/"
-cp "$W/viewer.txt" "$SHOTS/viewer.log"
 kill $XSERVER; sleep 5
 is "gone with the desktop" test "$(pgrep -x vview | wc -l)" = 0
 pgrep -af vview; grep -v "^==" "$W/xfce.log" | grep -i "vview" | head
