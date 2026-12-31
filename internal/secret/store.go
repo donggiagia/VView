@@ -28,6 +28,8 @@ type fileData struct {
 	Settings  Settings          `json:"settings"`
 	Peers     map[string][]byte `json:"peers,omitempty"`  // protected
 	Recent    []string          `json:"recent,omitempty"` // keys of Peers, last used first
+	Wake      []byte            `json:"wake,omitempty"`   // protected; wakes this machine
+	Wakes     map[string][]byte `json:"wakes,omitempty"`  // protected; wake others, by ID
 	Extra     []byte            `json:"extra,omitempty"`  // protected; the service's
 }
 
@@ -292,4 +294,64 @@ func (s *Store) RememberPeer(id, pw string) error {
 }
 
 // ForgetPeer removes a remembered password.
-func (s *Store) ForgetPeer(id string) error { return s.update(func() { s.forgetLocked(id) }) }
+func (s *Store) ForgetPeer(id string) error {
+	return s.update(func() { s.forgetLocked(id); delete(s.d.Wakes, id) })
+}
+
+// Wake is the key for waking this machine, or "" if that is off.
+func (s *Store) Wake() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return unseal(s.d.Wake)
+}
+
+// SetWake saves the key for waking this machine.
+func (s *Store) SetWake(key string) error {
+	b, err := seal(key)
+	if err != nil {
+		return err
+	}
+	return s.update(func() { s.d.Wake = b })
+}
+
+// PeerWake is the key for waking another machine, or "".
+func (s *Store) PeerWake(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return unseal(s.d.Wakes[id])
+}
+
+// SetPeerWake saves the key for waking another machine, or forgets it.
+func (s *Store) SetPeerWake(id, key string) error {
+	if s.PeerWake(id) == key {
+		return nil
+	}
+	b, err := seal(key)
+	if err != nil {
+		return err
+	}
+	return s.update(func() {
+		if s.d.Wakes == nil {
+			s.d.Wakes = map[string][]byte{}
+		}
+		if s.d.Wakes[id] = b; b == nil {
+			delete(s.d.Wakes, id)
+		}
+	})
+}
+
+// seal and unseal leave nothing as nothing.
+func seal(v string) ([]byte, error) {
+	if v == "" {
+		return nil, nil
+	}
+	return protect([]byte(v))
+}
+
+func unseal(b []byte) string {
+	if b == nil {
+		return ""
+	}
+	v, _ := unprotect(b)
+	return string(v)
+}

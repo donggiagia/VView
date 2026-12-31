@@ -393,12 +393,12 @@ async function signin() {
     await m.js(`document.getElementById('lang').value='${code}';document.getElementById('lang').onchange({target:document.getElementById('lang')})`);
     await m.until('language ' + code, `lang==='${code}' && document.getElementById('lang').value==='${code}'`);
     // Nothing may be cut off, in the window or in any dialog.
-    for (const d of ['', 'sign', 'secure', 'password', 'server', 'quit', 'about']) {
+    for (const d of ['', 'sign', 'secure', 'wake', 'password', 'server', 'quit', 'about']) {
       await m.js(d ? `open('${d}')` : "document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
       const cut = await m.js(`[...document.querySelectorAll('button,label,p,h1,h2,span,output,select')].filter(e=>{const r=e.getBoundingClientRect();
         return r.width && (e.scrollWidth>e.clientWidth+1 && getComputedStyle(e).display!=='inline' || r.right>innerWidth+1 || r.bottom>innerHeight+1 || r.top<-1)}).map(e=>e.id+':'+e.textContent.trim().slice(0,30)).join(' | ')`);
       check(`${code} ${d || 'window'} fits`, !cut, cut);
-      if (!d || d === 'sign' || d === 'secure') await m.shot(`lang-${code}-${d || 'window'}`);
+      if (!d || d === 'sign' || d === 'secure' || d === 'wake') await m.shot(`lang-${code}-${d || 'window'}`);
     }
     await m.js("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
   }

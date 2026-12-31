@@ -48,6 +48,8 @@ type HostOptions struct {
 	Allow func(id string) bool
 	// SAS, if set, presses Ctrl+Alt+Del.
 	SAS func() error
+	// Wake is the key for waking this machine, or "" if that is off. May be nil.
+	Wake func() string
 	// OnChange reports the ID now in control, or "" when nobody is.
 	OnChange func(viewerID string)
 }
@@ -337,6 +339,16 @@ func (h *Host) sendCaps(s *hostSession) {
 	}
 	h.mu.Unlock()
 	s.ctl.sendCtl(Ctl{T: CCaps, S: c})
+}
+
+// TellWake lets whoever is in control know how to wake this machine from now on.
+func (h *Host) TellWake() {
+	h.mu.Lock()
+	s := h.active
+	h.mu.Unlock()
+	if s != nil && h.opt.Wake != nil {
+		s.ctl.sendCtl(Ctl{T: CWake, S: h.opt.Wake()})
+	}
 }
 
 // SetSecure names the ID that shows this machine's sign-in, lock and UAC
@@ -725,6 +737,9 @@ func (s *hostSession) capture(want <-chan int, shots chan<- shot) {
 func (s *hostSession) run() {
 	defer s.end(false)
 	s.h.sendCaps(s)
+	if s.h.opt.Wake != nil {
+		s.ctl.sendCtl(Ctl{T: CWake, S: s.h.opt.Wake()})
+	}
 	if s.clip != nil {
 		go s.clip.Run(s.ctx)
 	}

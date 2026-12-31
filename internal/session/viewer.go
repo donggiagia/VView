@@ -16,6 +16,7 @@ import (
 	"vview/internal/proto"
 	"vview/internal/relay"
 	"vview/internal/secret"
+	"vview/internal/wake"
 )
 
 // ViewerOptions receives what the host sends. Callbacks run one at a time
@@ -27,6 +28,8 @@ type ViewerOptions struct {
 	OnItem  func(Item) // chat and files; must not call the Viewer
 	OnAudio func([]byte)
 	OnWeak  func(bool) // nothing has arrived for a while, or it does again
+	// OnWake learns the key for waking the other machine, or "" if that is off.
+	OnWake func(key string)
 	// Save asks the user about a file the other machine offers. The context
 	// ends if the offer is withdrawn. Without Save no file is taken.
 	Save func(ctx context.Context, it Item) Answer
@@ -235,6 +238,10 @@ func Connect(ctx context.Context, c *relay.Client, target, pw string, o ViewerOp
 		case CClip:
 			if v.clip != nil {
 				v.clip.Remote(c.S)
+			}
+		case CWake:
+			if o.OnWake != nil && (c.S == "" || wake.Valid(c.S)) {
+				o.OnWake(c.S)
 			}
 		case CMons, CCursor, CBlocked, CRefused, CCaps, CAudio, CRestart, CSAS:
 			// Anything else could pass for a message of our own program.

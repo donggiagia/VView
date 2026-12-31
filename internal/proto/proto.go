@@ -36,6 +36,12 @@ const (
 	TCode      = "code"
 	TSigned    = "signed"
 	TSignOut   = "signout"
+
+	// Waking a machine that sleeps: see internal/wake.
+	TWatch   = "watch"   // phone → server, first of all: tell me of calls for Topics
+	TWake    = "wake"    // viewer → server → phone: Data calls the machine of Topic
+	TRinging = "ringing" // server → viewer: a phone has been told
+	TWoke    = "woke"    // phone → server → viewer: it has called, unless Err says otherwise
 )
 
 // Error codes carried in Msg.Err.
@@ -45,6 +51,7 @@ const (
 	ErrAuth    = "auth"
 	ErrBad     = "bad"
 	ErrSignIn  = "signin"
+	ErrNoPhone = "nophone" // no phone listens for calls to this machine
 )
 
 // ICE describes one STUN or TURN server.
@@ -80,6 +87,31 @@ type Msg struct {
 	Code     string   `json:"code,omitempty"`
 	Verifier string   `json:"verifier,omitempty"`
 	Redirect string   `json:"redirect,omitempty"`
+
+	Topic  string `json:"topic,omitempty"`
+	Topics string `json:"topics,omitempty"` // separated by spaces
+}
+
+// MaxTopics is how many machines one phone may look after.
+const MaxTopics = 64
+
+// ParseTopics takes a phone's list apart, or returns nil if it is not one.
+func ParseTopics(s string) []string {
+	list := strings.Fields(s)
+	if len(list) == 0 || len(list) > MaxTopics {
+		return nil
+	}
+	for _, t := range list {
+		if !ValidTopic(t) {
+			return nil
+		}
+	}
+	return list
+}
+
+// ValidTopic says whether s looks like what wake.Topic returns.
+func ValidTopic(s string) bool {
+	return len(s) == 22 && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == ""
 }
 
 // CleanEmail returns an address fit to show, or "". It comes from the server

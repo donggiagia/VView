@@ -1,6 +1,6 @@
 # Bảo mật của VView
 
-Tài liệu này mô tả bản 0.3.0. Đây là kết quả tự rà soát, chưa có đơn vị độc lập kiểm định.
+Tài liệu này mô tả bản 0.3.0, thêm phần đánh thức từ xa của bản 0.5.0. Đây là kết quả tự rà soát, chưa có đơn vị độc lập kiểm định.
 
 ## Đường kết nối được bảo vệ thế nào
 
@@ -47,6 +47,18 @@ Phần này không có sẵn. Người dùng phải bấm cài và đồng ý tr
 - VView không hạ mức UAC và không tắt màn hình bảo vệ của Windows. Với Ctrl+Alt+Del, nếu Windows chưa đặt chính sách thì dịch vụ bật cho đúng lần bấm đó rồi trả lại. Nếu quản trị viên đã cấm thì giữ nguyên.
 
 **Cần cân nhắc:** khi đã cài dịch vụ, ai có ID và mật khẩu của máy cũng bấm được **Có** trong hộp thoại UAC, tức là có quyền quản trị. Hãy dùng mật khẩu dài và chỉ cài trên máy thật sự cần.
+
+## Đánh thức từ xa (bản 0.5.0)
+
+Phần này mặc định tắt.
+
+- Khi bật, máy tạo một khóa ngẫu nhiên 256 bit. Khóa chỉ tới hai nơi: điện thoại, qua mã QR; và máy điều khiển, qua phiên đã mã hóa sau khi chứng minh đúng mật khẩu. Máy chủ không bao giờ thấy khóa.
+- Mỗi lệnh gọi được ký bằng khóa đó (HMAC-SHA256), kèm giờ và số ngẫu nhiên. Điện thoại bỏ qua lệnh giả, lệnh lặp lại và lệnh lệch quá 15 phút.
+- Máy chủ chỉ thấy một tên ngẫu nhiên suy ra từ khóa, không biết tên đó thuộc ID nào. Máy chủ giới hạn số lần gọi như số lần kết nối.
+- Điện thoại không xem hay điều khiển được máy nào. Nó chỉ gửi được lệnh đánh thức vào mạng của nó.
+- Ai chụp được mã QR, hoặc từng kết nối bằng đúng mật khẩu khi chức năng đang bật, thì gọi được máy dậy, nhưng vẫn phải có mật khẩu mới vào được. Đổi mật khẩu **không** thu hồi quyền này; tắt rồi bật lại thì khóa cũ hết dùng, và phải quét lại mã.
+- Khóa lưu trên máy được bảo vệ như mật khẩu. Trên điện thoại, khóa nằm trong vùng riêng của app và không được sao lưu lên mạng.
+- Gói Wake-on-LAN không có mật khẩu, đó là cách chuẩn này hoạt động: thiết bị nào trong cùng mạng nội bộ cũng gọi máy dậy được, có VView hay không.
 
 ## Rủi ro còn lại
 

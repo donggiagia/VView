@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,6 +45,8 @@ type Server struct {
 	mu       sync.Mutex
 	hosts    map[string]*conn
 	sessions map[string]*session
+	phones   map[*conn]bool   // waiting to wake machines
+	rings    map[string]*conn // viewers that called, by what the phone answers with
 	closed   chan struct{}
 	once     sync.Once
 }
@@ -55,7 +58,15 @@ type conn struct {
 	src  string
 	out  chan proto.Msg
 	stop context.CancelFunc
+
+	topics []string // of a phone
+	ring   string   // the last call of a viewer; both under Server.mu
 }
+
+// maxPhones is how many phones one address may have waiting.
+const maxPhones = 20
+
+const rolePhone = "phone"
 
 type session struct {
 	sid          string
@@ -79,6 +90,8 @@ func New(opt Options) (*Server, error) {
 		newID:    newLimiter(30, time.Hour),
 		hosts:    map[string]*conn{},
 		sessions: map[string]*session{},
+		phones:   map[*conn]bool{},
+		rings:    map[string]*conn{},
 		closed:   make(chan struct{}),
 	}
 	if opt.TurnAddr != "" && opt.PublicIP != "" {
@@ -118,6 +131,9 @@ func (s *Server) Close() {
 		}
 		for _, ss := range s.sessions {
 			ss.viewer.stop()
+		}
+		for c := range s.phones {
+			c.stop()
 		}
 		s.mu.Unlock()
 		if s.turn != nil {
@@ -183,7 +199,9 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c.send(wel) // waits in line until the machine can be called
+	if c.role != rolePhone {
+		c.send(wel) // waits in line until the machine can be called
+	}
 	if c.role == proto.RoleHost {
 		s.mu.Lock()
 		old := s.hosts[c.id]
@@ -220,6 +238,12 @@ func (s *Server) authenticate(ctx context.Context, c *conn) (wel proto.Msg, ok b
 	var h proto.Msg
 	if wsjson.Read(ctx, c.ws, &h) != nil {
 		return wel, false
+	}
+	if h.Type == proto.TWatch {
+		if code := s.watch(c, h); code != "" {
+			return fail(code)
+		}
+		return wel, true
 	}
 	if h.Type != proto.THello || (h.Role != proto.RoleHost && h.Role != proto.RoleViewer) {
 		return fail(proto.ErrBad)
@@ -294,6 +318,8 @@ func (s *Server) drop(c *conn) {
 		delete(s.hosts, c.id)
 		s.logf("host %s offline", c.id)
 	}
+	delete(s.phones, c)
+	delete(s.rings, c.ring)
 	var gone []*session
 	for _, ss := range s.sessions {
 		if ss.viewer == c || ss.host == c {
@@ -326,8 +352,20 @@ func (s *Server) endSession(ss *session, by *conn) {
 }
 
 func (s *Server) handle(c *conn, m proto.Msg) {
-	if m.Type == proto.TConnect {
+	switch m.Type {
+	case proto.TConnect:
 		s.handleConnect(c, m)
+		return
+	case proto.TWake:
+		s.handleWake(c, m)
+		return
+	case proto.TWoke:
+		s.mu.Lock()
+		v := s.rings[m.SID]
+		s.mu.Unlock()
+		if v != nil && c.role == rolePhone {
+			v.send(proto.Msg{Type: proto.TWoke, Err: m.Err})
+		}
 		return
 	}
 	s.mu.Lock()
@@ -391,4 +429,62 @@ func (s *Server) handleConnect(c *conn, m proto.Msg) {
 	}
 	c.send(proto.Msg{Type: proto.TConnected, SID: ss.sid, Target: id})
 	h.send(proto.Msg{Type: proto.TIncoming, SID: ss.sid, From: c.id, Src: c.src})
+}
+
+// watch makes c a phone. It returns what is wrong, if anything.
+func (s *Server) watch(c *conn, m proto.Msg) string {
+	topics := proto.ParseTopics(m.Topics)
+	if topics == nil {
+		return proto.ErrBad
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for p := range s.phones {
+		if p.src == c.src {
+			n++
+		}
+	}
+	if n >= maxPhones {
+		return proto.ErrRate
+	}
+	c.role, c.topics = rolePhone, topics
+	s.phones[c] = true
+	return ""
+}
+
+// handleWake passes a call on to the phones that wait for it. Whether it is
+// genuine only they can tell.
+func (s *Server) handleWake(c *conn, m proto.Msg) {
+	fail := func(code string) { c.send(proto.Msg{Type: proto.TError, Err: code}) }
+	switch {
+	case c.role != proto.RoleViewer || !proto.ValidTopic(m.Topic) || len(m.Data) > 256:
+		fail(proto.ErrBad)
+		return
+	case !s.connect.allow(c.src):
+		fail(proto.ErrRate)
+		return
+	}
+	sid := token()
+	s.mu.Lock()
+	var to []*conn
+	for p := range s.phones {
+		if slices.Contains(p.topics, m.Topic) {
+			to = append(to, p)
+		}
+	}
+	if len(to) > 0 {
+		delete(s.rings, c.ring)
+		c.ring = sid
+		s.rings[sid] = c
+	}
+	s.mu.Unlock()
+	if len(to) == 0 {
+		fail(proto.ErrNoPhone)
+		return
+	}
+	c.send(proto.Msg{Type: proto.TRinging})
+	for _, p := range to {
+		p.send(proto.Msg{Type: proto.TWake, SID: sid, Topic: m.Topic, Data: m.Data})
+	}
 }

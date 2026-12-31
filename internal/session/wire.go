@@ -48,6 +48,7 @@ const (
 	CAudio   = "audio"  // viewer → host: I=1 send sound; host → viewer: it stopped, S says why
 	CWatch   = "watch"  // viewer → host: I=0 stops the pictures for a while, I=1 goes on
 	CSAS     = "sas"    // viewer → host: press Ctrl+Alt+Del; host → viewer: S is what went wrong
+	CWake    = "wake"   // host → viewer: S calls this machine when it sleeps, see internal/wake; empty when it may not be woken
 	CRestart = "reboot" // viewer → host: I=1 closes programs by force; host → viewer: S is what went wrong, if anything
 )
 

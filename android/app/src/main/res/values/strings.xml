@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app" translatable="false">VView Wake</string>
+    <string name="channel">Waiting for calls</string>
+    <string name="running">Waiting for calls to wake computers</string>
+    <string name="none">No computer yet</string>
+    <string name="connecting">Connecting to the server…</string>
+    <string name="ready">Ready to wake</string>
+    <string name="last">Last call: %1$s, %2$s</string>
+    <string name="battery_text">Android may stop this app to save battery. Allow it to run in the background, and keep the phone plugged in.</string>
+    <string name="battery">Allow running in the background</string>
+    <string name="scan">Scan QR code</string>
+    <string name="aim">Point at the code that VView shows on the computer</string>
+    <string name="added">%1$s can now be woken</string>
+    <string name="wrong_code">This is not a code from VView</string>
+    <string name="call">Wake now</string>
+    <string name="remove">Remove</string>
+    <string name="remove_ask">Remove %1$s? This phone will no longer wake it.</string>
+    <string name="sent">The signal was sent into the local network</string>
+    <string name="not_sent">Could not send. Is the phone on the same Wi-Fi as the computer?</string>
+    <string name="help">On the computer open VView, choose Remote wake, allow it, then scan the code. Leave this phone on, plugged in and on the same network as the computer.</string>
+</resources>

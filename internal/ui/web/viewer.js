@@ -19,7 +19,7 @@ function join() {
 }
 const send = o => {
   if (ws.readyState === 1) ws.send(JSON.stringify(o));
-  else if (['close', 'retry', 'window'].includes(o.t)) later.set(o.t, o);
+  else if (['close', 'retry', 'wake', 'window'].includes(o.t)) later.set(o.t, o);
 };
 const input = e => { if (live) send({ t: 'in', e }); };
 
@@ -94,6 +94,7 @@ function relabel(code) {
   note('');
   talk.relabel();
 }
+let wakeTimer = 0;
 function state(c) {
   said = c;
   if (c.peer) $('peer').textContent = c.peer;
@@ -106,7 +107,11 @@ function state(c) {
   $('veil').hidden = live;
   showTalk(!$('talk').hidden);
   $('msg').textContent = tr(c.msg);
-  $('connect').hidden = c.s === 'connecting';
+  $('connect').hidden = c.s === 'connecting' || c.s === 'waking';
+  // A machine that is awake answers before this button would show.
+  clearTimeout(wakeTimer);
+  $('wake').hidden = !c.wake || c.s === 'connecting';
+  if (c.wake && c.s === 'connecting') wakeTimer = setTimeout(() => { $('wake').hidden = false; }, 4000);
   $('pw').hidden = !c.askpw;
   if (c.askpw) { $('pw').value = ''; $('pw').focus(); }
   if (live) { focused(document.hasFocus()); block = false; note(''); if (!$('talk').contains(document.activeElement)) canvas.focus(); }
@@ -182,6 +187,7 @@ $('min').onclick = () => { layBar(); send({ t: 'window', s: 'min' }); };
 $('pull').onclick = () => { slim = false; layBar(document.body.classList.contains('full')); canvas.focus(); };
 $('stage').addEventListener('pointerdown', () => { if ($('bar').classList.contains('down')) layBar(); });
 $('again').onsubmit = e => { e.preventDefault(); send({ t: 'retry', s: $('pw').hidden ? '' : $('pw').value }); };
+$('wake').onclick = () => { $('wake').hidden = true; send({ t: 'wake' }); };
 const leave = () => send({ t: 'close' });
 function askLeave() {
   if (!live) return leave();

@@ -104,6 +104,7 @@ func Run(opt Options) error {
 			c.wall.restore() // Windows gives no time for it later
 			return restart(force)
 		},
+		Wake:   st.Wake,
 		OnItem: c.said,
 		Save: func(ctx context.Context, it session.Item) session.Answer {
 			from := proto.FormatID(c.host.Active())
@@ -122,6 +123,7 @@ func Run(opt Options) error {
 	go report.Watch()
 	go c.dialLoop()
 	go c.linkLoop()
+	go c.stayAwake()
 	_, err = os.Stat(c.marker)
 	if !opt.Hidden || (opt.Restarted && err == nil) {
 		c.openMain("")
@@ -313,6 +315,7 @@ type state struct {
 	Account   account  `json:"account"`
 	Service   link     `json:"service"`
 	OS        string   `json:"os"`
+	Wake      bool     `json:"wake"` // may be woken from afar
 }
 
 func (c *core) state() state {
@@ -322,7 +325,7 @@ func (c *core) state() state {
 	defer c.mu.Unlock()
 	st := state{ID: c.store.ID(), Password: pw, IsDefault: def, Online: c.online, Server: s.Server,
 		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(), Who: c.host.Who(), Account: c.account, Service: c.link,
-		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Sites: about.Sites[:], Show: c.show, Lang: i18n.Current(), OS: runtime.GOOS}
+		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Sites: about.Sites[:], Show: c.show, Lang: i18n.Current(), OS: runtime.GOOS, Wake: c.store.Wake() != ""}
 	c.show = ""
 	return st
 }
@@ -411,6 +414,7 @@ func (c *core) api() {
 		return nil, openBrowser("https://" + about.Sites[in.N])
 	})
 	ui.JSON(c.local, "/api/service", func(in struct{ Install bool }) (any, error) { return reply(c.secureScreens(in.Install)) })
+	ui.JSON(c.local, "/api/wake", c.wakeAPI)
 	ui.JSON(c.local, "/api/signin", func(in struct{ How, Email string }) (any, error) { return reply(c.signIn(in.How, in.Email)) })
 	ui.JSON(c.local, "/api/code", func(in struct{ Code string }) (any, error) { return reply(c.enterCode(in.Code)) })
 	ui.JSON(c.local, "/api/signout", func(struct{}) (any, error) { return reply(c.signOut()) })
@@ -444,13 +448,23 @@ func (c *core) connect(in struct {
 	if need {
 		return nil, session.ErrSignIn
 	}
-	k, err := spawn("viewer", viewerInit{Server: server, Key: c.store.Key(), Target: id, Password: in.Password, Dir: c.opt.Dir, Lang: i18n.Current()})
+	k, err := spawn("viewer", viewerInit{Server: server, Key: c.store.Key(), Target: id, Password: in.Password, Wake: c.store.PeerWake(id), Dir: c.opt.Dir, Lang: i18n.Current()})
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
 	c.viewers[k] = true
 	c.mu.Unlock()
+	go func() {
+		for key := range k.wakes {
+			if !in.Remember {
+				continue
+			}
+			if err := c.store.SetPeerWake(id, key); err != nil {
+				log.Printf("save: %v", err)
+			}
+		}
+	}()
 	go func() {
 		for pw := range k.lines { // the viewer reports a password that worked
 			var err error

@@ -294,6 +294,54 @@ it("counts a whole IPv6 network as one source", () => {
 
 const HOST = "vview.example";
 
+const [topicA, topicB] = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBB-"];
+
+async function phone(topics: string): Promise<Peer> {
+	const p = new Peer((await dial()).webSocket!);
+	p.send({ t: "watch", topics });
+	return p;
+}
+
+it("passes calls on to the phone that waits for them, even after being unloaded", async () => {
+	const v = await join("viewer");
+	const ring = (topic: string) => v.send({ t: "wake", topic, data: "Y2FsbA==" });
+	ring(topicB);
+	expect(await v.recv()).toEqual({ t: "error", err: "nophone" });
+	const [p, other] = [await phone(`${topicA} ${topicB}`), await phone(topicA)];
+	await p.silent();
+	await evictDurableObject(hub());
+	ring(topicB);
+	expect(await v.recv()).toEqual({ t: "ringing" });
+	const m = await p.recv();
+	expect(m).toEqual({ t: "wake", sid: m.sid, topic: topicB, data: "Y2FsbA==" });
+	await evictDurableObject(hub());
+	p.send({ t: "woke", sid: m.sid });
+	expect(await v.recv()).toEqual({ t: "woke" });
+	p.send({ t: "woke", sid: m.sid, err: "clock" });
+	expect(await v.recv()).toEqual({ t: "woke", err: "clock" });
+	await other.silent();
+	p.ws.close();
+	await vi.waitFor(async () => {
+		ring(topicB);
+		expect(await v.recv()).toEqual({ t: "error", err: "nophone" });
+	});
+});
+
+it("lets phones do nothing else, and nobody but viewers call them", async () => {
+	const p = await phone(topicA);
+	p.send({ t: "connect", target: "123456789" });
+	expect(await p.recv()).toEqual({ t: "error", err: "bad" });
+	for (const topics of ["", "short", Array(65).fill(topicA).join(" ")]) {
+		expect(await (await phone(topics)).recv()).toEqual({ t: "error", err: "bad" });
+	}
+	const h = await join("host");
+	h.send({ t: "wake", topic: topicA });
+	expect(await h.recv()).toEqual({ t: "error", err: "bad" });
+	const v = await join("viewer");
+	v.send({ t: "wake", topic: topicA, data: "A".repeat(500) });
+	expect(await v.recv()).toEqual({ t: "error", err: "bad" });
+});
+
 async function person(key: CryptoKeyPair, server = HOST): Promise<[Peer, Msg]> {
 	const p = new Peer((await dial()).webSocket!);
 	const pub = (await crypto.subtle.exportKey("raw", key.publicKey)) as ArrayBuffer;

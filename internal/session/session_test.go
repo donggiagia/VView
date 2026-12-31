@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"vview/internal/relay"
 	"vview/internal/screen"
 	"vview/internal/server"
+	"vview/internal/wake"
 )
 
 const pass = "abc23456"
@@ -249,6 +251,41 @@ func TestSessionEndToEnd(t *testing.T) {
 	v.Close()
 	wait(t, "shift let go", func() bool { e, _ := r.sink.last(); return e.Code == "ShiftLeft" && !e.Down })
 	wait(t, "session gone", func() bool { return r.host.Active() == "" })
+}
+
+func TestWakeKeyReachesTheViewer(t *testing.T) {
+	r := newRig(t)
+	var now atomic.Value
+	now.Store(wake.NewKey())
+	r.host.opt.Wake = func() string { return now.Load().(string) }
+	c, err := relay.Dial(context.Background(), r.url, key(), proto.RoleViewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 4)
+	v, err := Connect(context.Background(), c, r.id, pass, ViewerOptions{OnFrame: func([]byte) {}, OnCtl: func(c Ctl) {
+		if c.T == CWake {
+			t.Error("the key goes to the page")
+		}
+	}, OnWake: func(k string) { got <- k }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	for _, want := range []string{now.Load().(string), "", wake.NewKey()} {
+		if want != now.Load().(string) {
+			now.Store(want)
+			r.host.TellWake()
+		}
+		select {
+		case k := <-got:
+			if k != want {
+				t.Fatalf("got %q, want %q", k, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no key")
+		}
+	}
 }
 
 func TestWrongPasswordThenLocked(t *testing.T) {

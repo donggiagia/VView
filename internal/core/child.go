@@ -16,8 +16,11 @@ type child struct {
 	mu    sync.Mutex
 	in    io.WriteCloser
 	lines chan string
+	wakes chan string // what wakes the other machine, from a viewer
 	done  chan struct{}
 }
+
+type wakeReport struct{ Wake string }
 
 func spawn(role string, init any) (*child, error) {
 	exe, err := os.Executable()
@@ -36,7 +39,7 @@ func spawn(role string, init any) (*child, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	k := &child{in: in, lines: make(chan string, 8), done: make(chan struct{})}
+	k := &child{in: in, lines: make(chan string, 8), wakes: make(chan string, 8), done: make(chan struct{})}
 	if err := json.NewEncoder(in).Encode(init); err != nil {
 		cmd.Process.Kill()
 	}
@@ -46,9 +49,15 @@ func spawn(role string, init any) (*child, error) {
 			var line string
 			if json.Unmarshal(s.Bytes(), &line) == nil {
 				k.lines <- line
+				continue
+			}
+			var r wakeReport
+			if json.Unmarshal(s.Bytes(), &r) == nil {
+				k.wakes <- r.Wake
 			}
 		}
 		close(k.lines)
+		close(k.wakes)
 		if err := cmd.Wait(); err != nil {
 			log.Printf("%s: %v", role, err)
 		}

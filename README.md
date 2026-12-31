@@ -99,6 +99,22 @@ Sau đó người điều khiển dùng được màn hình đăng nhập, màn 
 
 Khi đã cài, ai có ID và mật khẩu của máy cũng bấm được **Có** trong hộp thoại UAC, nên hãy đặt mật khẩu khó đoán. Chi tiết trong [tài liệu bảo mật](docs/BAO-MAT.md).
 
+## Đánh thức máy từ xa
+
+Có từ bản 0.5.0, cho cả Windows và Linux. Máy cứ ngủ, chỉ dậy khi được gọi. Lệnh gọi máy dậy (Wake-on-LAN) không đi qua Internet được, nên ở chỗ máy đó cần một điện thoại Android luôn bật, cắm sạc, dùng Wi-Fi của cùng modem. Một điện thoại gọi được nhiều máy trong cùng mạng.
+
+1. Trên máy cần đánh thức (cắm dây LAN), bấm **Đánh thức từ xa** rồi **Cho phép đánh thức từ xa**. Windows hỏi quyền quản trị một lần. Mạng có thể ngắt vài giây.
+2. Cài `VView-Wake.apk` trên điện thoại, bấm **Quét mã QR** và đưa vào mã trên máy tính. Bấm **Cho phép chạy nền**.
+3. Từ máy sẽ gọi, kết nối vào máy đó một lần với **Nhớ mật khẩu** được chọn. VView nhận khóa đánh thức trong lần kết nối này.
+
+Về sau, khi máy kia đang ngủ, bấm **Kết nối** như thường. App hiện nút **Đánh thức**; bấm nút đó thì điện thoại gọi máy dậy và VView tự nối lại, thử trong 3 phút.
+
+Sau khi được gọi dậy, máy thức ít nhất 10 phút. Có người điều khiển thì máy thức tới 30 phút sau khi người đó thoát. Khi GitHub Actions runner đang chạy việc thì máy không tự ngủ.
+
+Thử tại chỗ: cho máy ngủ rồi bấm **Gọi dậy ngay** trong app trên điện thoại. Nếu máy không dậy, bật Wake-on-LAN trong BIOS. Trên máy Dell, mục này có thể tên là **Wake on LAN**, và cần tắt **Deep Sleep Control**.
+
+Giới hạn: máy tắt hẳn hoặc mất điện có thể không gọi được; máy chỉ dùng Wi-Fi thường không gọi được. Trên Linux cần NetworkManager, và VView không mở được màn hình khóa. App điện thoại cài bằng tệp APK, mã nguồn trong thư mục `android`, có tiếng Việt và tiếng Anh.
+
 ## Chạy thử trong mạng nội bộ
 
 1. Chọn một máy làm máy chủ, xem địa chỉ IP của nó bằng `ipconfig` (ví dụ `192.168.1.10`), rồi chạy lệnh sau với IP đó:

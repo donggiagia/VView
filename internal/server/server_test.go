@@ -226,6 +226,61 @@ func TestReconnectReplacesStaleHost(t *testing.T) {
 	}
 }
 
+const topicA, topicB = "AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBB-"
+
+func phone(t *testing.T, url, topics string) *peer {
+	t.Helper()
+	ctx, c := context.WithTimeout(context.Background(), 5*time.Second)
+	defer c()
+	ws, _, err := websocket.Dial(ctx, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ws.CloseNow() })
+	p := &peer{t: t, ws: ws}
+	p.send(proto.Msg{Type: proto.TWatch, Topics: topics})
+	return p
+}
+
+func TestWaking(t *testing.T) {
+	url, _ := start(t, Options{})
+	v, x := join(t, url, newKey(), proto.RoleViewer), join(t, url, newKey(), proto.RoleViewer)
+	ring := func(topic string) { v.send(proto.Msg{Type: proto.TWake, Topic: topic, Data: []byte("call")}) }
+	ring(topicB)
+	if m := v.recv(); m.Err != proto.ErrNoPhone {
+		t.Fatalf("%+v", m)
+	}
+	p, other := phone(t, url, topicA+" "+topicB), phone(t, url, topicA)
+	time.Sleep(100 * time.Millisecond) // nothing says that a phone is there
+	ring(topicB)
+	if m := v.recv(); m.Type != proto.TRinging {
+		t.Fatalf("%+v", m)
+	}
+	m := p.recv()
+	if m.Type != proto.TWake || m.Topic != topicB || string(m.Data) != "call" || m.SID == "" {
+		t.Fatalf("%+v", m)
+	}
+	x.send(proto.Msg{Type: proto.TWoke, SID: m.SID}) // is no phone
+	p.send(proto.Msg{Type: proto.TWoke, SID: m.SID, Err: "clock"})
+	if m := v.recv(); m.Type != proto.TWoke || m.Err != "clock" {
+		t.Fatalf("%+v", m)
+	}
+	p.ws.CloseNow()
+	time.Sleep(100 * time.Millisecond)
+	ring(topicB)
+	if m := v.recv(); m.Err != proto.ErrNoPhone {
+		t.Fatalf("%+v", m)
+	}
+	ring("short")
+	if m := v.recv(); m.Err != proto.ErrBad {
+		t.Fatalf("%+v", m)
+	}
+	other.silent()
+	if m := phone(t, url, "short").recv(); m.Err != proto.ErrBad {
+		t.Fatalf("%+v", m)
+	}
+}
+
 func TestSourceKey(t *testing.T) {
 	for in, want := range map[string]string{
 		"203.0.113.9": "203.0.113.9", "::ffff:203.0.113.9": "203.0.113.9",

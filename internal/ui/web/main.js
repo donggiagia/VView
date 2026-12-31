@@ -69,7 +69,7 @@ $('lang').onchange = e => act('settings', { lang: e.target.value }).catch(err =>
 let putAway = false;
 function open(which) {
   putAway = which === 'quit-only';
-  const d = $({ quit: 'dquit', 'quit-only': 'dquit', about: 'dabout', server: 'dserver', password: 'dpw', sign: 'dsign', secure: 'dsecure' }[which]);
+  const d = $({ quit: 'dquit', 'quit-only': 'dquit', about: 'dabout', server: 'dserver', password: 'dpw', sign: 'dsign', secure: 'dsecure', wake: 'dwake' }[which]);
   if (d.open) return;
   for (const o of document.querySelectorAll('dialog[open]')) o.close();
   const err = d.querySelector('.error');
@@ -127,6 +127,25 @@ async function service(install) {
 $('secure').onclick = () => open('secure');
 $('svcoff').onclick = () => service(false);
 $('dsecure').querySelector('form').onsubmit = e => { e.preventDefault(); service(true); };
+
+// Being woken by a phone nearby
+async function waking(on) {
+  const err = $('dwake').querySelector('.error');
+  err.textContent = '';
+  $('wakeon').disabled = $('wakeoff').disabled = true;
+  try { showWaking(await api('wake', { on })); } catch (x) { err.textContent = x.message; }
+  $('wakeon').disabled = $('wakeoff').disabled = false;
+}
+function showWaking(w) {
+  $('w-off').hidden = $('wakeon').hidden = w.on;
+  $('w-on').hidden = $('wakeoff').hidden = !w.on;
+  $('qr').src = w.qr || 'data:,';
+  $('wnote').textContent = w.note ? tr(w.note) : '';
+}
+$('wake').onclick = () => { showWaking({ on: st.wake }); open('wake'); waking(); };
+$('dwake').addEventListener('close', () => { $('qr').src = 'data:,'; });
+$('wakeoff').onclick = () => waking(false);
+$('dwake').querySelector('form').onsubmit = e => { e.preventDefault(); waking(true); };
 
 // Signing in. Once it is done the connection asked for goes ahead.
 let after = false;

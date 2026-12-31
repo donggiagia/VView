@@ -35,6 +35,8 @@ type windowInit struct {
 type viewerInit struct {
 	Server, Target, Password, Dir, Lang string
 	Key                                 ed25519.PrivateKey
+	// Wake calls the other machine when it sleeps, if that is possible.
+	Wake string
 }
 
 func webDir(dir string) string { return filepath.Join(dir, "webview") }
@@ -111,6 +113,10 @@ const (
 	// rebootPause spaces the tries so that the server does not object.
 	rebootFor   = 15 * time.Minute
 	rebootPause = 5 * time.Second
+	// wakeFor is how long a machine that was called may take to answer, and
+	// wakeTry bounds each try: the server may still take it for awake.
+	wakeFor = 3 * time.Minute
+	wakeTry = 15 * time.Second
 )
 
 type viewer struct {
@@ -118,6 +124,8 @@ type viewer struct {
 	start sync.Once
 	ctx   context.Context // ends with the window
 	retry chan string
+	ring  chan struct{} // the other machine shall be woken; rung says so too
+	rung  atomic.Bool
 	back  chan struct{} // the page has returned
 	close func()
 	// window changes how the window fills the screen.
@@ -128,16 +136,17 @@ type viewer struct {
 	state  pageState
 	missed []any // what the page has yet to hear
 	live   *line
-	out    sync.Mutex       // held while writing a picture, or changing live
-	reboot bool             // the other machine is restarting
-	asked  time.Time        // when the page was told to ask about closing
-	files  map[int64]string // received, by item
+	cut    context.CancelFunc // ends the try to connect that is under way
+	out    sync.Mutex         // held while writing a picture, or changing live
+	reboot bool               // the other machine is restarting
+	asked  time.Time          // when the page was told to ask about closing
+	files  map[int64]string   // received, by item
 }
 
 // RunViewer is the process of one remote-control window.
 func RunViewer() error {
 	in := bufio.NewReader(os.Stdin)
-	v := &viewer{retry: make(chan string, 1), back: make(chan struct{}, 1), files: map[int64]string{}}
+	v := &viewer{retry: make(chan string, 1), ring: make(chan struct{}, 1), back: make(chan struct{}, 1), files: map[int64]string{}}
 	var end context.CancelFunc
 	v.ctx, end = context.WithCancel(context.Background())
 	defer end()
@@ -220,6 +229,7 @@ type pageState struct {
 	Msg   string `json:"msg,omitempty"`
 	AskPw bool   `json:"askpw,omitempty"`
 	Peer  string `json:"peer,omitempty"`
+	Wake  bool   `json:"wake,omitempty"` // it can be woken, in case it sleeps
 }
 
 // page is a connection from the page. When this machine goes to sleep all
@@ -318,6 +328,8 @@ func (v *viewer) serve(w http.ResponseWriter, r *http.Request) {
 			case v.retry <- c.S:
 			default:
 			}
+		case "wake":
+			v.wakeUp()
 		case "close":
 			v.close()
 		case "window":
@@ -401,6 +413,12 @@ func (v *viewer) connect(ctx context.Context) (*line, error) {
 				v.mu.Unlock()
 			}
 			v.tell(c)
+		},
+		OnWake: func(key string) {
+			v.mu.Lock()
+			v.Wake = key
+			v.mu.Unlock()
+			json.NewEncoder(os.Stdout).Encode(wakeReport{key})
 		},
 		OnItem: func(it session.Item) {
 			if it.Path != "" {
@@ -521,14 +539,32 @@ func (v *viewer) drive() {
 	if b, err := os.ReadFile(v.modeFile()); err == nil {
 		v.tell(session.Ctl{T: "window", S: string(b)})
 	}
-	v.tell(pageState{T: "state", S: "connecting", Msg: fmt.Sprintf("Đang kết nối tới máy %s…", proto.FormatID(v.Target)), Peer: proto.FormatID(v.Target)})
+	v.tell(pageState{T: "state", S: "connecting", Msg: fmt.Sprintf("Đang kết nối tới máy %s…", proto.FormatID(v.Target)), Peer: proto.FormatID(v.Target), Wake: v.wakeKey() != ""})
 	first := time.Now().Add(firstFor)
 	var deadline time.Time // set while reconnecting
-	rebooting := false
+	rebooting, waking := false, false
 	pause := time.Second
 	for {
-		s, err := v.connect(v.ctx)
+		var s *line
+		var err error
+		if v.rung.Swap(false) {
+			first, deadline, rebooting, waking = time.Time{}, time.Time{}, false, false
+			v.tell(pageState{T: "state", S: "waking", Msg: "Đang gọi điện thoại đánh thức máy…"})
+			if err = callPhone(v.ctx, v.Server, v.Key, v.wakeKey()); err == nil {
+				log.Print("the phone has called the other machine")
+				waking, deadline, pause = true, time.Now().Add(wakeFor), rebootPause
+				v.tell(pageState{T: "state", S: "waking", Msg: wakingText})
+			}
+		}
 		if err == nil {
+			s, err = v.try(waking)
+			if err != nil && v.rung.Load() {
+				continue
+			}
+		}
+		if err == nil {
+			waking = false
+			v.rung.Store(false) // pressed when it was no longer needed
 			json.NewEncoder(os.Stdout).Encode(v.Password)
 			deadline, first, pause = time.Time{}, time.Time{}, time.Second
 			for len(v.retry) > 0 { // pressed for the connection that now is there
@@ -564,7 +600,11 @@ func (v *viewer) drive() {
 		var locked session.LockedError
 		if !wrong && !errors.As(err, &locked) && time.Now().Before(deadline) {
 			st := pageState{T: "state", S: "retry", Msg: "Mất kết nối, đang nối lại…"}
-			if rebooting {
+			st.Wake = !rebooting && v.wakeKey() != ""
+			if waking {
+				st = pageState{T: "state", S: "waking", Msg: wakingText}
+				pause = rebootPause
+			} else if rebooting {
 				st.Msg = "Máy kia đang khởi động lại. VView tự nối lại sau khi có người đăng nhập vào máy đó."
 				pause = rebootPause
 			}
@@ -572,7 +612,8 @@ func (v *viewer) drive() {
 			select {
 			case <-time.After(pause):
 			case <-v.retry: // cannot wait
-				v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…"})
+				v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…", Wake: st.Wake})
+			case <-v.ring:
 			}
 			pause = min(pause*3/2, maxPause)
 			continue
@@ -584,7 +625,12 @@ func (v *viewer) drive() {
 			st.S, st.Msg = "ended", "Phiên đã kết thúc"
 		} else {
 			st.Msg = err.Error()
+			st.Wake = mayBeAsleep(err) && v.wakeKey() != ""
+			if waking && mayBeAsleep(err) {
+				st.Msg = "Điện thoại đã gọi nhưng máy kia chưa trả lời. Máy có thể đã tắt hẳn hoặc chưa bật Wake-on-LAN"
+			}
 		}
+		waking = false
 		v.tell(st)
 		for waiting := true; waiting; {
 			select {
@@ -599,9 +645,13 @@ func (v *viewer) drive() {
 					v.Password = pw
 				}
 				first, waiting = time.Now().Add(firstFor), false
+			case <-v.ring:
+				waiting = !v.rung.Load()
 			}
 		}
 		pause = time.Second
-		v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…"})
+		if !v.rung.Load() {
+			v.tell(pageState{T: "state", S: "connecting", Msg: "Đang kết nối lại…", Wake: v.wakeKey() != ""})
+		}
 	}
 }
