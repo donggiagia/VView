@@ -2,7 +2,7 @@
 
 Cập nhật cuối mỗi buổi làm việc. Không ghi mật khẩu, khóa hay dữ liệu thật của khách vào tệp này.
 
-Cập nhật lần cuối: 2026-12-29
+Cập nhật lần cuối: 2026-12-31
 
 ## Đã làm
 
@@ -73,6 +73,7 @@ Cập nhật lần cuối: 2026-12-29
   - nút **Kết nối lại** và **Đóng** hiện mỗi khi mất kết nối hoặc phiên đã dừng, kể cả trong lúc app đang tự thử lại;
   - khi toàn màn hình, thu nhỏ và đóng được từ thanh tác vụ;
   - `page.js … wake` thử tình huống này bằng cách tắt tiến trình mạng của WebView2. Chưa thử bằng cách gập laptop thật.
+- **Đã đăng bản 0.4.1 lên [GitHub Releases](https://github.com/donggiagia/VView/releases/)** ngày 2026-12-31. Bản 0.4.0 vẫn còn ở đó.
 - **Sửa `vview-server`:** máy vừa nhận ID có thể bị báo "không trực tuyến" trong tích tắc. Máy chủ Cloudflare không bị.
 - **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
@@ -85,7 +86,7 @@ Cập nhật lần cuối: 2026-12-29
 
 ## Chưa thử được
 
-- Bản 0.3.5 và 0.4.0 trên hai máy thật và mạng thật.
+- Bản 0.3.5 và 0.4.1 trên hai máy thật và mạng thật.
 - Bản Linux trên máy Xubuntu thật: card màn hình thật, nhiều màn hình, bàn phím tiếng Việt (ibus, fcitx), màn hình khóa, tự chạy sau khi đăng nhập, khởi động lại từ xa.
 - Windows và Linux nối trực tiếp với nhau: từng bên mới thử với bộ thử dùng chung mã, chưa có hai máy thật.
 - Bấm nút **Lưu nhật ký lỗi** trên Windows: phần ghi tệp đã thử, chưa bấm nút thật.
@@ -104,6 +105,6 @@ Cập nhật lần cuối: 2026-12-29
 
 1. Cài dịch vụ lên một máy đang bật UAC, thử hộp thoại UAC và khởi động lại từ xa.
 2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
-3. Cài bản 0.4.0 trên các máy thật, gồm máy Xubuntu (chạy `vview --check` trước). Nếu còn mất kết nối, lấy tệp từ nút **Lưu nhật ký lỗi** của **cả hai** máy.
+3. Cài bản 0.4.1 trên các máy thật, gồm máy Xubuntu (chạy `vview --check` trước). Nếu còn mất kết nối, lấy tệp từ nút **Lưu nhật ký lỗi** của **cả hai** máy.
 4. Nếu xem phim hay hình động nhiều: truyền bằng H.264 (Media Foundation và WebCodecs). Chữ và cửa sổ thì cách hiện tại đã nhẹ.
 5. Bản Linux chạy ổn trên máy Xubuntu rồi mới tính tới Wayland (Ubuntu thường). Chi tiết trong [bản thiết kế](docs/superpowers/specs/2026-12-26-vview-design.md).

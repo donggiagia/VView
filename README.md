@@ -6,10 +6,10 @@ Xem và điều khiển máy tính từ xa bằng ID và mật khẩu. Đây là
 
 ## Tải về
 
-| Hệ điều hành | Tệp tải về (bản 0.4.0) |
+| Hệ điều hành | Tệp tải về (bản 0.4.1) |
 |---|---|
-| Windows 10/11 64-bit | [VView-Setup-0.4.0.exe](https://github.com/donggiagia/VView/releases/download/v0.4.0/VView-Setup-0.4.0.exe) |
-| Xubuntu/Ubuntu 24.04 64-bit, màn hình X11 | [vview_0.4.0_amd64.deb](https://github.com/donggiagia/VView/releases/download/v0.4.0/vview_0.4.0_amd64.deb) |
+| Windows 10/11 64-bit | [VView-Setup-0.4.1.exe](https://github.com/donggiagia/VView/releases/download/v0.4.1/VView-Setup-0.4.1.exe) |
+| Xubuntu/Ubuntu 24.04 64-bit, màn hình X11 | [vview_0.4.1_amd64.deb](https://github.com/donggiagia/VView/releases/download/v0.4.1/vview_0.4.1_amd64.deb) |
 
 Các bản khác và mã kiểm tra SHA-256: [trang phát hành](https://github.com/donggiagia/VView/releases/). Cách cài ở hai phần **Cài đặt và gỡ** (Windows) và **Trên Xubuntu và Ubuntu** bên dưới.
 
@@ -34,7 +34,7 @@ Gỡ trong **Settings > Apps** của Windows. App hỏi riêng có xóa luôn ID
 Mở Terminal trong thư mục chứa tệp `.deb` rồi chạy:
 
 ```bash
-sudo apt install ./vview_0.4.0_amd64.deb
+sudo apt install ./vview_0.4.1_amd64.deb
 ```
 
 Lệnh này tự tải các thư viện còn thiếu. Sau đó mở **VView** trong menu ứng dụng. Cập nhật bằng đúng lệnh trên với tệp mới, rồi **Thoát** VView và mở lại. Gỡ bằng `sudo apt remove vview`; ID, mật khẩu và các máy đã lưu vẫn còn trong `~/.local/share/VView`.
