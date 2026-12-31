@@ -10,7 +10,7 @@ Cập nhật lần cuối: 2026-12-31
 - **Máy chủ trung gian bản Cloudflare** (thư mục `cloudflare`): viết xong, 17 phép thử đạt, app thật đã chạy với máy chủ này trên máy phát triển.
 - **Kết nối nhanh hơn:** app không còn chờ những card mạng không ra được Internet. Lần thử với máy chủ mới giảm từ 8,4 giây còn 1–2 giây.
 - **Địa chỉ máy chủ:** nhập tên miền trần thì app tự dùng kết nối mã hóa.
-- **Máy chủ đã chạy trên Internet** tại `vview.donggiagia.com`. App bản phát hành tự dùng địa chỉ này. Đã thử với máy chủ thật: cấp ID, điều khiển, và truyền hình qua TURN của Cloudflare.
+- **Máy chủ đã chạy trên Internet.** App bản phát hành tự dùng địa chỉ này. Đã thử với máy chủ thật: cấp ID, điều khiển, và truyền hình qua TURN của Cloudflare.
 - **Khóa TURN** chỉ nằm trong `cloudflare/.env.secrets` trên máy phát triển, không có trong repo.
 - **Sửa hai lỗi chỉ thấy khi chạy với máy chủ thật:**
   - người xem thoát ra mà máy bị điều khiển vẫn báo bận 14–18 giây, giờ còn 0,2 giây;
@@ -75,6 +75,7 @@ Cập nhật lần cuối: 2026-12-31
   - `page.js … wake` thử tình huống này bằng cách tắt tiến trình mạng của WebView2. Chưa thử bằng cách gập laptop thật.
 - **Đã đăng bản 0.4.1 lên [GitHub Releases](https://github.com/donggiagia/VView/releases/)** ngày 2026-12-31. Bản 0.4.0 vẫn còn ở đó.
 - **Bản 0.5.0, đánh thức máy từ xa (chưa phát hành, trên nhánh riêng):** máy cứ ngủ; một điện thoại Android cùng mạng chạy app VView Wake (thư mục `android`) nhận lệnh qua máy chủ rồi gửi Wake-on-LAN. Có nút **Đánh thức** trong cửa sổ điều khiển, trên cả Windows và Linux. Thiết kế và lần duyệt: [2026-12-31-danh-thuc-tu-xa-design.md](docs/superpowers/specs/2026-12-31-danh-thuc-tu-xa-design.md).
+- **Bản 0.5.1, che địa chỉ máy chủ (chưa phát hành, trên nhánh riêng):** mục **Máy chủ** chỉ cho biết đang dùng máy chủ của VView hay máy chủ riêng, không hiện địa chỉ. Nhật ký và tệp gửi hỗ trợ ghi `<server>` thay cho tên máy chủ. Đây là che khỏi giao diện, không phải giữ bí mật: tên vẫn nằm trong tệp chương trình, mã QR của phần đánh thức và lưu lượng mạng.
 - **Sửa `vview-server`:** máy vừa nhận ID có thể bị báo "không trực tuyến" trong tích tắc. Máy chủ Cloudflare không bị.
 - **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.

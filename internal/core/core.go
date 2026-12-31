@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -301,7 +302,7 @@ type state struct {
 	Password  string   `json:"password"`
 	IsDefault bool     `json:"isDefault"`
 	Online    bool     `json:"online"`
-	Server    string   `json:"server"`
+	Server    string   `json:"server"` // which kind, see serverKind; never the address
 	Autostart bool     `json:"autostart"`
 	Restart   bool     `json:"restart"`
 	Active    string   `json:"active"`
@@ -318,12 +319,26 @@ type state struct {
 	Wake      bool     `json:"wake"` // may be woken from afar
 }
 
+// serverKind tells the one VView comes with ("vview") from one entered by hand
+// ("own"), or that there is none. The address itself is not shown to anyone.
+func serverKind(server string) string {
+	if server == "" {
+		return ""
+	}
+	a, err := relay.ServerURL(server)
+	b, err2 := relay.ServerURL(about.DefaultServer)
+	if err == nil && err2 == nil && strings.EqualFold(a, b) {
+		return "vview"
+	}
+	return "own"
+}
+
 func (c *core) state() state {
 	s := c.store.Settings()
 	pw, def := c.store.Password()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := state{ID: c.store.ID(), Password: pw, IsDefault: def, Online: c.online, Server: s.Server,
+	st := state{ID: c.store.ID(), Password: pw, IsDefault: def, Online: c.online, Server: serverKind(s.Server),
 		Autostart: autostart.Default.Enabled(), Restart: s.RestartOnCrash, Active: c.host.Active(), Who: c.host.Who(), Account: c.account, Service: c.link,
 		Peers: c.store.Peers(), Version: about.Version, Copyright: about.Copyright, Sites: about.Sites[:], Show: c.show, Lang: i18n.Current(), OS: runtime.GOOS, Wake: c.store.Wake() != ""}
 	c.show = ""
@@ -364,6 +379,9 @@ func (c *core) api() {
 			s.RestartOnCrash = *in.Restart
 		}
 		if in.Server != nil {
+			if strings.TrimSpace(*in.Server) == "" {
+				*in.Server = about.DefaultServer // back to the one VView comes with
+			}
 			if _, err := relay.ServerURL(*in.Server); err != nil {
 				return nil, err
 			}
