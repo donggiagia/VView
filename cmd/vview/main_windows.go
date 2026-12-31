@@ -15,6 +15,7 @@ import (
 	"vview/internal/service"
 	"vview/internal/supervise"
 	"vview/internal/ui"
+	"vview/internal/wake"
 )
 
 func dataDir() string {
@@ -33,6 +34,15 @@ func special(role, owner, dir string) bool {
 	switch role {
 	case "install", "uninstall", "service", "agent":
 		runService(role, owner)
+		return true
+	case "wol": // as administrator, so it takes nothing from anywhere
+		nic, err := wake.Adapter()
+		if err == nil {
+			err = wake.Arm(nic)
+		}
+		if err != nil {
+			os.Exit(1)
+		}
 		return true
 	case "remove":
 		remove(dir) // which may delete the log as well

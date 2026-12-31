@@ -32,6 +32,10 @@ export interface Msg {
 	code?: string;
 	verifier?: string;
 	redirect?: string;
+	/** What a phone listens for: names of machines that only their owners can tell. */
+	topic?: string;
+	/** All of a phone's, separated by spaces. */
+	topics?: string;
 }
 
 export type Role = "host" | "viewer";
@@ -45,12 +49,15 @@ const TEXT_FIELDS = [
 	"target",
 	"sid",
 	"data",
+	"err",
 	"sig2",
 	"how",
 	"email",
 	"code",
 	"verifier",
 	"redirect",
+	"topic",
+	"topics",
 ] as const;
 
 /** Reads a client's message, or returns null if it is not one. */
@@ -87,6 +94,20 @@ export function parse(raw: string | ArrayBuffer): Msg | null {
 export function parseID(s: string | undefined): string | null {
 	const digits = (s ?? "").replaceAll(/[\s.-]/g, "");
 	return /^\d{9}$/.test(digits) ? digits : null;
+}
+
+const TOPIC = /^[\w-]{22}$/;
+const MAX_TOPICS = 64;
+
+/** Whether s looks like what wake.Topic of internal/wake returns. */
+export function isTopic(s: string | undefined): s is string {
+	return TOPIC.test(s ?? "");
+}
+
+/** Takes a phone's list apart, or returns null if it is not one. */
+export function parseTopics(s: string | undefined): Array<string> | null {
+	const list = (s ?? "").split(" ");
+	return list.length <= MAX_TOPICS && list.every((t) => isTopic(t)) ? list : null;
 }
 
 export function encode(b: Uint8Array): string {

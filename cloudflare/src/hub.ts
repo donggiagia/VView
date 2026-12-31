@@ -11,7 +11,16 @@ import {
 	redeem,
 } from "./accounts.ts";
 import type { Accounts } from "./accounts.ts";
-import { decode, encode, MAX_MESSAGE, parse, parseID, verifyAuth } from "./protocol.ts";
+import {
+	decode,
+	encode,
+	isTopic,
+	MAX_MESSAGE,
+	parse,
+	parseID,
+	parseTopics,
+	verifyAuth,
+} from "./protocol.ts";
 import type { ICE, Msg, Role } from "./protocol.ts";
 
 const AUTH_TIMEOUT = 10_000;
@@ -28,6 +37,9 @@ const CODE_TRIES = 5;
 /** Codes sent per hour to one address, for one device and from one source. */
 const CODES = { to: 3, dev: 5, src: 10 };
 const CODES_IN_ALL = 200;
+/** Phones waiting to wake machines, from one source. */
+const PHONES_PER_SOURCE = 20;
+const MAX_WAKE_CALL = 400;
 const STUN: ICE = { urls: ["stun:stun.cloudflare.com:3478"] };
 
 /**
@@ -39,7 +51,7 @@ interface State {
 	src: string;
 	/** The name this server was reached under. */
 	host: string;
-	stage: "hello" | "auth" | "verifying" | "ready" | "gone";
+	stage: "hello" | "auth" | "verifying" | "ready" | "phone" | "gone";
 	role?: Role;
 	pub?: string;
 	nonce?: string;
@@ -48,6 +60,10 @@ interface State {
 	bound?: boolean;
 	/** Open sessions, with the cid of the other side. */
 	calls: Array<{ sid: string; peer: string }>;
+	/** Which calls a phone waits for. */
+	topics?: Array<string>;
+	/** The last call to a phone, for its answer to find the way back. */
+	ring?: string;
 }
 
 interface Conn {
@@ -163,6 +179,9 @@ export class Hub extends DurableObject<Env> {
 			case "ready":
 				await this.handle(c, m);
 				return;
+			case "phone":
+				this.woke(c, m);
+				return;
 			default:
 				this.refuse(c, "bad");
 		}
@@ -188,6 +207,10 @@ export class Hub extends DurableObject<Env> {
 	}
 
 	private hello(c: Conn, m: Msg): void {
+		if (m.t === "watch") {
+			this.watch(c, m);
+			return;
+		}
 		if (m.t !== "hello" || (m.role !== "host" && m.role !== "viewer")) {
 			this.refuse(c, "bad");
 			return;
@@ -425,6 +448,10 @@ export class Hub extends DurableObject<Env> {
 			await this.call(c, m);
 			return;
 		}
+		if (m.t === "wake") {
+			await this.ring(c, m);
+			return;
+		}
 		const s = this.sessions.get(m.sid ?? "");
 		if (!s || (s.viewer !== c && s.host !== c)) {
 			return;
@@ -438,6 +465,77 @@ export class Hub extends DurableObject<Env> {
 			const ice = await this.turn(c);
 			send(c, { t: "turn", sid: s.sid, ice });
 		}
+	}
+
+	/** Makes c a phone, which stays to hear of calls and can do nothing else. */
+	private watch(c: Conn, m: Msg): void {
+		const topics = parseTopics(m.topics);
+		if (topics === null) {
+			this.refuse(c, "bad");
+			return;
+		}
+		const same = [...this.conns.values()].filter(
+			(p) => p.st.stage === "phone" && p.st.src === c.st.src,
+		);
+		if (same.length >= PHONES_PER_SOURCE) {
+			this.refuse(c, "rate");
+			return;
+		}
+		clearTimeout(c.timer);
+		c.st.stage = "phone";
+		c.st.topics = topics;
+		this.save(c);
+	}
+
+	/** Passes a call on to the phones; whether it is genuine only they can tell. */
+	private async ring(c: Conn, m: Msg): Promise<void> {
+		const fail = (err: string) => send(c, { t: "error", err });
+		const { topic, data = "" } = m;
+		if (c.st.role !== "viewer" || !isTopic(topic) || data.length > MAX_WAKE_CALL) {
+			fail("bad");
+			return;
+		}
+		const { success } = await this.env.CONNECTS.limit({ key: c.st.src });
+		if (!this.alive(c)) {
+			return;
+		}
+		if (!success) {
+			fail("rate");
+			return;
+		}
+		if (this.mustSignIn(c)) {
+			fail("signin");
+			return;
+		}
+		const phones = [...this.conns.values()].filter((p) => p.st.topics?.includes(topic));
+		if (phones.length === 0) {
+			fail("nophone");
+			return;
+		}
+		c.st.ring = token();
+		this.save(c);
+		send(c, { t: "ringing" });
+		for (const p of phones) {
+			send(p, { t: "wake", sid: c.st.ring, topic, data });
+		}
+	}
+
+	/** Tells the viewer what became of its call. */
+	private woke(phone: Conn, m: Msg): void {
+		if (m.t !== "woke" || m.sid === undefined) {
+			this.refuse(phone, "bad");
+			return;
+		}
+		for (const c of this.conns.values()) {
+			if (c.st.ring === m.sid) {
+				send(c, m.err === undefined ? { t: "woke" } : { t: "woke", err: m.err });
+			}
+		}
+	}
+
+	private mustSignIn(c: Conn): boolean {
+		const a = this.accounts();
+		return a.required && methods(a).length > 0 && this.emailOf(c) === null;
 	}
 
 	private async call(c: Conn, m: Msg): Promise<void> {
@@ -460,7 +558,7 @@ export class Hub extends DurableObject<Env> {
 			return;
 		}
 		const email = this.emailOf(c);
-		if (email === null && this.accounts().required && methods(this.accounts()).length > 0) {
+		if (this.mustSignIn(c)) {
 			fail("signin");
 			return;
 		}

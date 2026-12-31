@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel">Chờ lệnh đánh thức</string>
+    <string name="running">Đang chờ lệnh đánh thức máy</string>
+    <string name="none">Chưa có máy nào</string>
+    <string name="connecting">Đang nối tới máy chủ…</string>
+    <string name="ready">Sẵn sàng đánh thức</string>
+    <string name="last">Lần gọi gần nhất: %1$s, %2$s</string>
+    <string name="battery_text">Android có thể tắt app này để tiết kiệm pin. Hãy cho app chạy nền và luôn cắm sạc điện thoại.</string>
+    <string name="battery">Cho phép chạy nền</string>
+    <string name="scan">Quét mã QR</string>
+    <string name="aim">Đưa vào mã VView hiện trên máy tính</string>
+    <string name="added">Đã thêm %1$s</string>
+    <string name="wrong_code">Đây không phải mã của VView</string>
+    <string name="call">Gọi dậy ngay</string>
+    <string name="remove">Xóa</string>
+    <string name="remove_ask">Xóa %1$s? Điện thoại này sẽ không gọi máy đó dậy nữa.</string>
+    <string name="sent">Đã gửi lệnh vào mạng nội bộ</string>
+    <string name="not_sent">Không gửi được. Điện thoại có đang dùng cùng Wi-Fi với máy tính không?</string>
+    <string name="help">Trên máy tính, mở VView, bấm Đánh thức từ xa, cho phép, rồi quét mã. Để điện thoại này luôn bật, cắm sạc và ở cùng mạng với máy tính.</string>
+</resources>

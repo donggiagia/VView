@@ -74,6 +74,7 @@ Cập nhật lần cuối: 2026-12-31
   - khi toàn màn hình, thu nhỏ và đóng được từ thanh tác vụ;
   - `page.js … wake` thử tình huống này bằng cách tắt tiến trình mạng của WebView2. Chưa thử bằng cách gập laptop thật.
 - **Đã đăng bản 0.4.1 lên [GitHub Releases](https://github.com/donggiagia/VView/releases/)** ngày 2026-12-31. Bản 0.4.0 vẫn còn ở đó.
+- **Bản 0.5.0, đánh thức máy từ xa (chưa phát hành, trên nhánh riêng):** máy cứ ngủ; một điện thoại Android cùng mạng chạy app VView Wake (thư mục `android`) nhận lệnh qua máy chủ rồi gửi Wake-on-LAN. Có nút **Đánh thức** trong cửa sổ điều khiển, trên cả Windows và Linux. Thiết kế và lần duyệt: [2026-12-31-danh-thuc-tu-xa-design.md](docs/superpowers/specs/2026-12-31-danh-thuc-tu-xa-design.md).
 - **Sửa `vview-server`:** máy vừa nhận ID có thể bị báo "không trực tuyến" trong tích tắc. Máy chủ Cloudflare không bị.
 - **Đã dùng chat và gửi file giữa hai máy thật** với bản 0.3.x.
 - **Đã thử dịch vụ trên máy thật** (Windows 10, lệnh `e2e secure`): cài, cài đè, tự chạy lại khi bị tắt ngang, gỡ sạch; xem và gửi phím vào màn hình khóa; mở và đóng màn hình Ctrl+Alt+Del. Lần thử thứ hai không thấy màn hình Ctrl+Alt+Del, lặp lại 6 lần sau đó đều đạt; có thể nó đã bị đóng tại máy.
@@ -86,6 +87,7 @@ Cập nhật lần cuối: 2026-12-31
 
 ## Chưa thử được
 
+- Đánh thức từ xa với máy ngủ thật, điện thoại thật, và lệnh bật Wake-on-LAN của Windows (mới biên dịch được, chưa chạy).
 - Bản 0.3.5 và 0.4.1 trên hai máy thật và mạng thật.
 - Bản Linux trên máy Xubuntu thật: card màn hình thật, nhiều màn hình, bàn phím tiếng Việt (ibus, fcitx), màn hình khóa, tự chạy sau khi đăng nhập, khởi động lại từ xa.
 - Windows và Linux nối trực tiếp với nhau: từng bên mới thử với bộ thử dùng chung mã, chưa có hai máy thật.
@@ -103,6 +105,7 @@ Cập nhật lần cuối: 2026-12-31
 
 ## Bước tiếp theo
 
+0. Đánh thức từ xa: chủ dự án xem bản chạy thử, rồi mới duyệt cập nhật máy chủ, gộp vào `main` và phát hành. Máy chủ phải cập nhật **trước** khi phát hành app. App Android cần khóa ký riêng, giữ ngoài repo, trước khi phát hành.
 1. Cài dịch vụ lên một máy đang bật UAC, thử hộp thoại UAC và khởi động lại từ xa.
 2. Bật đăng nhập trên máy chủ thật khi có đủ thông tin ở phần Đang kẹt.
 3. Cài bản 0.4.1 trên các máy thật, gồm máy Xubuntu (chạy `vview --check` trước). Nếu còn mất kết nối, lấy tệp từ nút **Lưu nhật ký lỗi** của **cả hai** máy.

@@ -162,3 +162,34 @@ func TestEasyPasswordsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestWakeKeys(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := func() *Store {
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s.Wake() != "" || s.PeerWake("1") != "" {
+		t.Fatal("keys from nowhere")
+	}
+	s.SetWake("mine")
+	s.SetPeerWake("1", "one") // may come before the password is saved
+	s.RememberPeer("1", "pw")
+	s.SetPeerWake("2", "two")
+	if s = again(); s.Wake() != "mine" || s.PeerWake("1") != "one" || s.PeerWake("2") != "two" {
+		t.Error(s.Wake(), s.PeerWake("1"), s.PeerWake("2"))
+	}
+	s.SetWake("")
+	s.ForgetPeer("1")
+	s.SetPeerWake("2", "")
+	if s = again(); s.Wake() != "" || s.PeerWake("1") != "" || s.PeerWake("2") != "" {
+		t.Error(s.Wake(), s.PeerWake("1"), s.PeerWake("2"))
+	}
+}

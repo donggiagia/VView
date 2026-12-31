@@ -63,6 +63,7 @@
   <nav>
     <button type="button" id="hide" class="link" title="Chỉ còn biểu tượng cạnh đồng hồ. VView vẫn nhận kết nối">Thu xuống khay</button>
     <button type="button" id="secure" class="link on-windows" title="Cho người điều khiển thấy cả màn hình đăng nhập, màn hình khóa và UAC">Màn hình khóa</button>
+    <button type="button" id="wake" class="link" title="Cho phép gọi máy này dậy qua Internet khi máy đang ngủ">Đánh thức từ xa</button>
     <button type="button" id="settings" class="link">Máy chủ</button>
     <button type="button" id="about" class="link">Giới thiệu</button>
   </nav>
@@ -138,6 +139,31 @@
       <button type="button" id="svcoff" class="left">Gỡ dịch vụ</button>
       <button type="button" value="cancel">Đóng</button>
       <button type="submit" id="svcon" class="primary">Cài dịch vụ</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dwake" aria-labelledby="dwake-h">
+  <form method="dialog">
+    <h2 id="dwake-h">Đánh thức máy này từ xa</h2>
+    <div id="w-off" class="steps">
+      <p>Máy này cứ ngủ bình thường. Khi cần, người điều khiển bấm Đánh thức, và một điện thoại Android luôn bật ở cùng mạng với máy này sẽ gọi máy dậy.</p>
+      <p>Chỉ máy nào từng kết nối vào đây bằng đúng mật khẩu, sau khi bật chức năng này, mới gọi dậy được. Máy này cần cắm dây LAN.</p>
+    </div>
+    <div id="w-on" class="scan" hidden>
+      <img id="qr" alt="" role="img" aria-label="Mã QR để ghép điện thoại" width="180" height="180">
+      <div class="steps">
+        <p>Mở app VView Wake trên điện thoại, bấm Quét mã QR rồi đưa vào mã này.</p>
+        <p>Sau đó kết nối vào máy này một lần từ máy sẽ gọi nó dậy.</p>
+        <p class="small">Đừng gửi mã này cho người khác: ai có mã cũng gọi được máy này dậy. Tắt rồi bật lại thì mã cũ hết dùng được.</p>
+      </div>
+    </div>
+    <p id="wnote" class="small"></p>
+    <p class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" id="wakeoff" class="left">Tắt đánh thức từ xa</button>
+      <button type="button" value="cancel">Đóng</button>
+      <button type="submit" id="wakeon" class="primary">Cho phép đánh thức từ xa</button>
     </div>
   </form>
 </dialog>
