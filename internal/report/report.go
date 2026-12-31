@@ -42,8 +42,28 @@ func hideIP(s string) string {
 	return "<ip>"
 }
 
-// Clean takes out what could tell who and where the user is.
+// server finds the name of the server VView comes with, which is not shown to
+// users. Network errors carry it. An IP address is dealt with as any other.
+var server = named(about.DefaultServer)
+
+func named(addr string) *regexp.Regexp {
+	if _, rest, ok := strings.Cut(addr, "://"); ok {
+		addr = rest
+	}
+	host, _, _ := strings.Cut(addr, "/")
+	host, _, _ = strings.Cut(host, ":")
+	if _, err := netip.ParseAddr(host); err == nil || !strings.Contains(host, ".") {
+		return nil
+	}
+	return regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(host) + `\b`)
+}
+
+// Clean takes out what could tell who and where the user is, and the name of
+// the server.
 func Clean(s string) string {
+	if server != nil {
+		s = server.ReplaceAllString(s, "<server>")
+	}
 	if len(home) > 3 {
 		s = strings.ReplaceAll(s, home, "~")
 	}

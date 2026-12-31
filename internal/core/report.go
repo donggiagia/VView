@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -46,11 +47,11 @@ func (c *core) about() report.Part {
 	s := c.state()
 	p := report.Part{Title: "State", Lines: []string{
 		"id: " + s.ID,
-		fmt.Sprintf("online: %v, server: %s", s.Online, s.Server),
+		fmt.Sprintf("online: %v, server: %s", s.Online, cmp.Or(s.Server, "none")),
 		fmt.Sprintf("default password: %v, starts by itself: %v, restarts after a crash: %v, language: %s", s.IsDefault, s.Autostart, s.Restart, s.Lang),
 		fmt.Sprintf("controlled now: %v, remembered machines: %d", s.Active != "", len(s.Peers)),
 		fmt.Sprintf("service: installed %v, running %v, linked %v, of another version %v", s.Service.Installed, s.Service.Running, s.Service.Linked, s.Service.Old),
-		"server address built in: " + about.DefaultServer,
+		fmt.Sprintf("server address built in: %v", about.DefaultServer != ""),
 	}}
 	return report.Part{Title: p.Title, Lines: append(p.Lines, Screens()...)}
 }
@@ -66,9 +67,9 @@ func Network(dir string) []string {
 	line := "server: none set"
 	if server != "" {
 		if d, err := relay.Probe(context.Background(), server); err != nil {
-			line = "server " + server + ": FAILED: " + err.Error()
+			line = "server (" + serverKind(server) + "): FAILED: " + err.Error()
 		} else {
-			line = "server " + server + ": answers in " + d.Round(time.Millisecond).String()
+			line = "server (" + serverKind(server) + "): answers in " + d.Round(time.Millisecond).String()
 		}
 	}
 	return []string{line, <-way}

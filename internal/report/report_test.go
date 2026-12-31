@@ -27,6 +27,22 @@ func TestClean(t *testing.T) {
 	}
 }
 
+func TestServerName(t *testing.T) {
+	defer func() { server = named("") }()
+	for _, addr := range []string{"vview.example.com", "https://vview.example.com/", "wss://VView.example.com:443/ws"} {
+		server = named(addr)
+		in := `Get "https://vview.example.com/ws": dial tcp: lookup vview.example.com on 192.168.1.1:53: no such host`
+		if got := Clean(in); got != `Get "https://<server>/ws": dial tcp: lookup <server> on <lan>:53: no such host` {
+			t.Errorf("%s: %s", addr, got)
+		}
+	}
+	for _, addr := range []string{"", "ws://127.0.0.1:8750/ws", "MAY-CHU"} {
+		if named(addr) != nil {
+			t.Errorf("%q", addr)
+		}
+	}
+}
+
 func TestFile(t *testing.T) {
 	dir := t.TempDir()
 	w, err := OpenLog(dir)

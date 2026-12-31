@@ -57,17 +57,17 @@ Khác với bản Windows:
 
 Trên **cả hai máy**, bấm **Giới thiệu** rồi **Lưu nhật ký lỗi**. App tạo một tệp `VView-log-….txt` trong thư mục Downloads và mở thư mục đó. Gửi hai tệp này cho người hỗ trợ, kèm giờ xảy ra lỗi.
 
-Trong tệp có: phiên bản, thông tin hệ điều hành và loại mạng, địa chỉ máy chủ VView, từng bước kết nối mất bao lâu, nối thẳng hay qua chuyển tiếp, lúc nào mạng im hoặc đứt, tốc độ mỗi phút, và lỗi của app. **Không có** mật khẩu, nội dung chat, phím đã gõ, nội dung sao chép và tên file. ID chỉ ghi ba số cuối, địa chỉ IP, email và tên người dùng được che.
+Trong tệp có: phiên bản, thông tin hệ điều hành và loại mạng, từng bước kết nối mất bao lâu, nối thẳng hay qua chuyển tiếp, lúc nào mạng im hoặc đứt, tốc độ mỗi phút, và lỗi của app. **Không có** mật khẩu, nội dung chat, phím đã gõ, nội dung sao chép và tên file. ID chỉ ghi ba số cuối, địa chỉ IP, địa chỉ máy chủ của VView, email và tên người dùng được che.
 
 ## Dùng qua Internet
 
-Mở VView trên hai máy. App tự dùng máy chủ `vview.donggiagia.com` và hiện ID sau vài giây. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
+Mở VView trên hai máy. App tự nối tới máy chủ của VView và hiện ID sau vài giây. Trên máy điều khiển, nhập ID và mật khẩu của máy kia rồi bấm **Kết nối**.
 
 Máy đã kết nối được lưu lại cùng mật khẩu (mã hóa trên máy). Lần sau bấm vào ô **ID** để chọn từ danh sách, mật khẩu luôn được che. Bỏ chọn **Nhớ mật khẩu** nếu không muốn lưu.
 
 Đổi ngôn ngữ ở góc dưới cửa sổ chính, có hiệu lực ngay: Việt, Anh, Trung, Nhật, Hàn, Nga, Pháp, Đức.
 
-Bản tự biên dịch chưa có sẵn địa chỉ này: bấm **Máy chủ** và nhập `vview.donggiagia.com`, hoặc xem phần **Tự biên dịch**.
+Bản tự biên dịch chưa có sẵn địa chỉ máy chủ: bấm **Máy chủ** và nhập địa chỉ máy chủ của bạn, hoặc xem phần **Tự biên dịch**.
 
 ## Cập nhật lên bản mới
 
@@ -225,6 +225,6 @@ Cần Go 1.27 trở lên. Lệnh sau chạy toàn bộ kiểm thử rồi tạo 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Thêm `-Server vview.donggiagia.com` để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.4.1` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
+Thêm `-Server` kèm địa chỉ máy chủ để đặt sẵn địa chỉ máy chủ trong bản phát hành, và `-Out dist\0.4.1` để xuất ra thư mục khác khi `dist\vview.exe` đang chạy. `tools/e2e` là công cụ thử app đang chạy từ bên ngoài.
 
 Lệnh này tạo luôn bản Linux và tệp `.deb`, không cần máy Linux. Mỗi lần đẩy mã lên GitHub, bản Linux được cài và chạy thử trên Ubuntu 24.04 với desktop Xfce (`.github/workflows/linux.yml`).

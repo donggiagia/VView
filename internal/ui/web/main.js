@@ -74,7 +74,10 @@ function open(which) {
   for (const o of document.querySelectorAll('dialog[open]')) o.close();
   const err = d.querySelector('.error');
   if (err) err.textContent = '';
-  if (which === 'server') $('server').value = st.server || '';
+  if (which === 'server') {
+    $('server').value = ''; // the address in use is not shown
+    $('which').textContent = { vview: t('Đang dùng máy chủ của VView.'), own: t('Đang dùng máy chủ riêng.') }[st.server] || t('Chưa có địa chỉ máy chủ');
+  }
   if (which === 'password') $('newpw').value = '';
   if (which === 'about') $('logged').hidden = true;
   d.showModal();
